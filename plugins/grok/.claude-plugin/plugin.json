@@ -1,0 +1,11 @@
+{
+  "name": "grok",
+  "version": "0.1.0",
+  "description": "Ask your Grok Bot for anything on X from Claude Code, and see the posts and accounts it finds as real X cards.",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "author": {
+    "name": "ishuagrawal",
+    "url": "https://github.com/ishuagrawal"
+  }
+}

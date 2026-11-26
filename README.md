@@ -7,6 +7,7 @@ Mods for [Claude Code](https://claude.com/claude-code). Each one is a plugin you
 | Mod | What it does | Preview |
 | --- | --- | --- |
 | [Budget fence](plugins/budget-fence) | Pauses a prompt or background agent before it runs too long, uses too many tokens, or uses too much of your usage limit. | <a href="plugins/budget-fence"><img src="plugins/budget-fence/banner.png" alt="Budget fence" width="400"></a> |
+| [Grok](plugins/grok) | Hands anything you want from X to your Grok Bot and shows the posts and accounts it finds as X cards: avatars, verified seals, photos, quoted posts and their reply, repost, like and view counts. | |
 
 ## Install
 
