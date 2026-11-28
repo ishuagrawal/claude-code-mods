@@ -8,11 +8,11 @@ import type { Color, Elements, EngineInterface, RenderChildren, RenderElement, R
 import type { GrokPicture, GrokPost, GrokUser } from '../types'
 import type { XIcon } from './assets'
 import type { Tone } from './glyphs'
-import { avatar, dataOf, grokMark, mediaFrame, verifiedBadge, xIcon, xLogo } from './glyphs'
+import { avatar, dataOf, mediaFrame, verifiedBadge, xIcon, xLogo } from './glyphs'
 import type { EmbedPicture } from './embed'
-import { embedSvg } from './embed'
+import { embedSvg, FOLD, hoverTint, PREVIEW } from './embed'
 import type { Segment } from './protocol'
-import { age, compact, joined, segmentsOf } from './protocol'
+import { age, compact, joined, postText, segmentsOf } from './protocol'
 
 type Els = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -269,7 +269,7 @@ function StatRow(k: Kit, key: string, post: GrokPost): RenderChildren {
 
 const MEDIA_WIDTH = 1000
 
-function MediaGrid(k: Kit, key: string, post: GrokPost, pictures: Pictures, cap = mediaCap(post)): RenderChildren {
+function MediaGrid(k: Kit, key: string, post: GrokPost, pictures: Pictures, cap = mediaCap(post), isPreview = false): RenderChildren {
   const { Box, Text } = k.el
   const media = post.media
   if (media.length === 0) return null
@@ -284,7 +284,12 @@ function MediaGrid(k: Kit, key: string, post: GrokPost, pictures: Pictures, cap 
   // One picture fills the width at 16:9 or its own shape; more sit two to a row, as on X.
   const isOne = media.length === 1
   const width = isOne ? MEDIA_WIDTH : MEDIA_WIDTH / 2
-  const height = isOne ? Math.round(MEDIA_WIDTH * (9 / 16)) : Math.round((MEDIA_WIDTH / 2) * (media.length === 2 ? 1.12 : 0.62))
+  // A preview keeps a short strip of each picture, cropped as X crops a grid.
+  const height = isPreview
+    ? Math.round(isOne ? MEDIA_WIDTH / 3.5 : MEDIA_WIDTH / 2 / (media.length === 2 ? 1.75 : 3.5))
+    : isOne
+      ? Math.round(MEDIA_WIDTH * (9 / 16))
+      : Math.round((MEDIA_WIDTH / 2) * (media.length === 2 ? 1.12 : 0.62))
   const tile = (index: number) => {
     const one = media[index]
     if (one === undefined) return null
@@ -312,9 +317,25 @@ function MediaGrid(k: Kit, key: string, post: GrokPost, pictures: Pictures, cap 
 // ---------------------------------------------------------------------------
 // Posts
 
-export type PostOptions = { maxLines?: number }
+export type PostOptions = {
+  maxLines?: number
+  /** A short preview: a few lines, a strip of the pictures, the quoted post cut short (PREVIEW in embed.ts). */
+  isPreview?: boolean
+  /**
+   * A post that folds: X's "Show more" (on a preview) or "Show less" (once
+   * opened) on its own line under the text. In the pane's drawn card a Client
+   * over it posts `{ fold: key }`; in the chat's native card it's a real
+   * Button calling `onToggle`.
+   */
+  fold?: { key: string; onToggle: () => void }
+}
 
-function Quoted(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: number, cap: number): RenderChildren {
+function clientOf(k: Kit) {
+  return (k.el as Partial<Elements['desktop']>).Client ?? null
+}
+
+
+function Quoted(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: number, cap: number, isPreview = false): RenderChildren {
   const { Box, Text } = k.el
 
   return (
@@ -323,21 +344,21 @@ function Quoted(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: nu
         {Pic(k, avatar(pictureFor(pictures, post.author.avatarUrl, 'avatar'), 20, post.author.name, `${key}a`), post.author.name, 20, 20)}
         {Identity(k, `${key}-id`, post, post.author, now, 'sm')}
       </Box>
-      {post.text.trim() === '' ? null : (
-        <Text size="footnote" maxLines={4} wrap="wrap">
-          {post.text}
+      {postText(post).trim() === '' ? null : (
+        <Text size="footnote" maxLines={isPreview ? PREVIEW.quotedLines : 4} wrap="wrap">
+          {postText(post)}
         </Text>
       )}
-      {MediaGrid(k, `${key}-media`, post, pictures, cap)}
+      {isPreview ? null : MediaGrid(k, `${key}-media`, post, pictures, cap)}
     </Box>
   )
 }
 
-function Preview(k: Kit, key: string, post: GrokPost, pictures: Pictures): RenderChildren {
+function Preview(k: Kit, key: string, post: GrokPost, pictures: Pictures, isShort = false): RenderChildren {
   const { Box, Text } = k.el
   const preview = post.linkPreview
   if (preview === null) return null
-  const picture = preview.imageUrl === null ? null : pictureFor(pictures, preview.imageUrl, 'media', mediaCap(post))
+  const picture = preview.imageUrl === null || isShort ? null : pictureFor(pictures, preview.imageUrl, 'media', mediaCap(post))
 
   return (
     <Box key={key} flexDirection="column" borderStyle="round" borderColor="subtle" overflow="hidden">
@@ -354,33 +375,20 @@ function Preview(k: Kit, key: string, post: GrokPost, pictures: Pictures): Rende
   )
 }
 
-/**
- * X's "social context" line at the top of a post (where X writes "Pinned" or
- * "Theo reposted"): the Grok mark and "Best match", on the one post Grok picked.
- */
-function Context(k: Kit, key: string, post: GrokPost): RenderChildren {
-  const { Box, Text } = k.el
-  if (!post.isBestMatch) return null
-
-  return (
-    <Box key={key} flexDirection="row" alignItems="center" columnGap="xs">
-      {k.Svg === null ? null : <k.Svg source={grokMark(12, 16, 16)} alt="Grok" width={16} height={16} />}
-      <Text size="footnote" weight="semibold" dimColor>
-        Best match
-      </Text>
-    </Box>
-  )
+/** One X post in its own card. */
+export function Post(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: number, options: PostOptions = {}): RenderElement {
+  return k.embed !== null && k.Svg !== null ? Embedded(k, `${key}-card`, post, pictures, options) : Card(k, `${key}-card`, post, pictures, now, options)
 }
 
 /** One X post in its own card, as the Grok Bot app's X card draws it. */
-export function Post(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: number, options: PostOptions = {}): RenderElement {
+function Card(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: number, options: PostOptions): RenderElement {
   const { Box, Text } = k.el
-  if (k.embed !== null && k.Svg !== null) return Embedded(k, key, post, pictures, options)
   const size = 40
+  const isPreview = options.isPreview === true
+  const maxLines = isPreview ? Math.min(options.maxLines ?? PREVIEW.lines, PREVIEW.lines) : options.maxLines
 
   return (
     <Box key={key} flexDirection="column" rowGap="sm" borderStyle="round" borderColor="subtle" paddingX="md" paddingY="md">
-      {Context(k, `${key}-ctx`, post)}
       <Box flexDirection="row" alignItems="center" columnGap="sm">
         {Pic(k, avatar(pictureFor(pictures, post.author.avatarUrl, 'avatar'), size, post.author.name, key), post.author.name, size, size)}
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
@@ -394,30 +402,37 @@ export function Post(k: Kit, key: string, post: GrokPost, pictures: Pictures, no
         </Box>
         {Pic(k, xLogo(16), 'X', 16, 16, <Text dimColor>𝕏</Text>)}
       </Box>
-      {Body(k, `${key}-text`, post.text, options.maxLines)}
-      {MediaGrid(k, `${key}-media`, post, pictures)}
-      {post.quoted === null ? null : Quoted(k, `${key}-q`, post.quoted, pictures, now, mediaCap(post))}
-      {Preview(k, `${key}-lp`, post, pictures)}
+      {/* A preview draws paragraphs back to back, so its lines are all words: a blank line can't hide that there's more. */}
+      {Body(k, `${key}-text`, isPreview ? postText(post).replace(/\n\s*\n+/g, '\n') : postText(post), maxLines)}
+      {options.fold === undefined ? null : FoldLink(k, `${key}-fold`, options.fold.onToggle, isPreview)}
+      {MediaGrid(k, `${key}-media`, post, pictures, mediaCap(post), isPreview)}
+      {post.quoted === null ? null : Quoted(k, `${key}-q`, post.quoted, pictures, now, mediaCap(post), isPreview)}
+      {Preview(k, `${key}-lp`, post, pictures, isPreview)}
       {StatRow(k, `${key}-stats`, post)}
+    </Box>
+  )
+}
+
+/** The native card's fold link: X's "Show more" / "Show less" under the text, a real Button. */
+function FoldLink(k: Kit, key: string, onToggle: () => void, isPreview: boolean): RenderChildren {
+  const { Box, Text, Button } = k.el
+
+  return (
+    <Box key={key} flexDirection="row">
+      <Button key={`${key}-btn`} plain onPress={onToggle}>
+        <Text color="#1d9bf0">{isPreview ? 'Show more' : 'Show less'}</Text>
+      </Button>
     </Box>
   )
 }
 
 /** The alt text of an embedded post: who wrote it and what it says. */
 export function embedAlt(post: GrokPost): string {
-  const text = post.text.replace(/\s+/g, ' ').trim()
+  const text = postText(post).replace(/\s+/g, ' ').trim()
 
   return `Post by ${post.author.name} (@${post.author.username}): ${text.length > 200 ? `${text.slice(0, 199)}…` : text}`
 }
 
-/** The card's hover state, as X's embed has: a faint tint over the whole card, on its rounded edge. */
-function hoverTint(width: number, height: number): string {
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">` +
-    `<style>rect{fill:rgba(15,20,25,.035)}@media (prefers-color-scheme: dark){rect{fill:rgba(255,255,255,.035)}}</style>` +
-    `<rect width="${width}" height="${height}" rx="12"/></svg>`
-  )
-}
 
 /**
  * Where the action row starts and ends inside the card, in the pane's columns
@@ -435,7 +450,7 @@ function Embedded(k: Kit, key: string, post: GrokPost, pictures: Pictures, optio
   const { Box } = k.el
   const embed = k.embed as NonNullable<Kit['embed']>
   const Svg = k.Svg as NonNullable<Kit['Svg']>
-  const Client = (k.el as Partial<Elements['desktop']>).Client ?? null
+  const Client = clientOf(k)
   const cap = mediaCap(post)
   const input = {
     post,
@@ -446,7 +461,8 @@ function Embedded(k: Kit, key: string, post: GrokPost, pictures: Pictures, optio
     quotedMedia: post.quoted === null ? [] : post.quoted.media.map(one => embedPicture(pictureFor(pictures, one.url, 'media', cap))),
     offsetMinutes: embed.offsetMinutes,
     maxLines: options.maxLines,
-    context: post.isBestMatch ? 'Best match' : null,
+    isPreview: options.isPreview === true,
+    fold: options.fold === undefined ? undefined : options.isPreview === true ? ('more' as const) : ('less' as const),
     actions: false,
     bar: true,
     id: key,
@@ -464,29 +480,95 @@ function Embedded(k: Kit, key: string, post: GrokPost, pictures: Pictures, optio
 
   return (
     <Box key={key} position="relative">
-      <Svg source={drawn.source} alt={embedAlt(post)} />
-      {layer(<Svg source={hoverTint(drawn.width, drawn.height)} alt="Highlighted" />, { display: 'none', hover: { display: 'flex' } })}
-      {Client === null || url === null
-        ? null
-        : layer(
-            <Client
-              key={`${key}-open`}
-              module="./press.ts"
-              // A Client sizes itself to what it draws: a little over the card, clipped by the layer (rows are at least 10 px).
-              props={{ columns: Math.ceil(drawn.width / PX_PER_COLUMN) + 1, rows: Math.ceil(drawn.height / 10) + 1, url }}
-            />,
-          )}
+      {/* Every picture of the card is drawn at the card's own pixel size, so the layers over it line up with it. */}
+      <Svg source={drawn.source} alt={embedAlt(post)} width={drawn.width} height={drawn.height} />
+      {layer(
+        <Svg
+          source={hoverTint(drawn.width, drawn.height, drawn.foldTop === null ? null : { top: drawn.foldTop, label: options.isPreview === true ? 'Show more' : 'Show less' })}
+          alt="Highlighted"
+          width={drawn.width}
+          height={drawn.height}
+        />,
+        { display: 'none', hover: { display: 'flex' } },
+      )}
+      {Client === null || url === null ? null : Clicks(k, key, drawn, url, options.fold?.key ?? null)}
     </Box>
   )
 }
 
-/** Posts one under another, each its own card. */
-export function Timeline(k: Kit, key: string, posts: readonly GrokPost[], pictures: Pictures, now: number, options: PostOptions = {}): RenderElement {
+/** How far the fold link's click area reaches past the label, in px: over it, under it and after it. */
+const FOLD_REACH = 8
+
+/**
+ * A see-through drawing `height` px tall, at the card's own pixel size as
+ * the card is drawn, so what follows it in a column starts exactly that far
+ * down the card. Its alt is not empty: the
+ * desktop app collapses an Svg with an empty alt to nothing.
+ */
+function spacer(width: number, height: number): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="none"/></svg>`
+}
+
+/**
+ * The card's clicks, in one layer over it, painted last. A click goes to
+ * whatever is on top where it lands, so every part of the card is covered by
+ * a Client and nothing else: an opener (press.ts, {open: url}) everywhere but
+ * the fold link, whose own Client (tap.ts, {fold: key}) covers the label and
+ * FOLD_REACH px around it.
+ *
+ * A pane gives a mod its columns' width but not its rows' height, so the
+ * link's row isn't placed by a row offset: a see-through spacer exactly as
+ * tall as the card above it (on the card's own scale) pushes it down, with an
+ * opener laid over the spacer. Then the link's row: its Client, and an opener
+ * for the rest of the row. Then an opener for the rest of the card. Each
+ * opener is drawn over-large and clipped by its box.
+ */
+function Clicks(k: Kit, key: string, drawn: { width: number; height: number; foldTop: number | null }, url: string, foldKey: string | null): RenderElement {
+  const { Box } = k.el
+  const Client = clientOf(k) as NonNullable<ReturnType<typeof clientOf>>
+  const columns = Math.ceil(drawn.width / PX_PER_COLUMN) + 1
+  // Rows are at least 10 px, so this reaches past the card's foot; the layer clips it.
+  const rows = Math.ceil(drawn.height / 10) + 1
+  const opener = (part: string, size = { columns, rows }) => <Client key={`${key}-${part}`} module="./press.ts" props={{ ...size, url }} />
+  const box = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' } as const
+  if (foldKey === null || drawn.foldTop === null) return <Box {...box}>{opener('open')}</Box>
+  const Svg = k.Svg as NonNullable<Kit['Svg']>
+  const above = Math.max(1, drawn.foldTop - FOLD_REACH)
+  // The text starts 17 px in (border 1, padding 16).
+  const foldColumns = Math.ceil((17 + FOLD.width + FOLD_REACH) / PX_PER_COLUMN)
+
+  return (
+    <Box {...box} flexDirection="column">
+      <Box key={`${key}-above`} position="relative" overflow="hidden" flexShrink={0}>
+        <Svg source={spacer(drawn.width, above)} alt="Space over the post's Show more" width={drawn.width} height={above} />
+        <Box position="absolute" top={0} left={0} right={0} bottom={0} overflow="hidden">
+          {opener('open-above')}
+        </Box>
+      </Box>
+      {/* Two rows (32 to 40 px): the label's 20 px, FOLD_REACH over it, and the step before the time. */}
+      <Box key={`${key}-fold-row`} flexDirection="row" overflow="hidden" flexShrink={0}>
+        <Client key={`${key}-fold-tap`} module="./tap.ts" props={{ columns: foldColumns, rows: 2, message: { fold: foldKey } }} />
+        {opener('open-beside', { columns, rows: 2 })}
+      </Box>
+      {opener('open-below')}
+    </Box>
+  )
+}
+
+/** Posts one under another, each its own card; `options` may differ per post. */
+export function Timeline(
+  k: Kit,
+  key: string,
+  posts: readonly GrokPost[],
+  pictures: Pictures,
+  now: number,
+  options: PostOptions | ((post: GrokPost, index: number) => PostOptions) = {},
+): RenderElement {
   const { Box } = k.el
 
   return (
     <Box key={key} flexDirection="column" rowGap="sm">
-      {posts.map((post, i) => Post(k, `${key}-p${i}`, post, pictures, now, options))}
+      {posts.map((post, i) => Post(k, `${key}-p${i}`, post, pictures, now, typeof options === 'function' ? options(post, i) : options))}
     </Box>
   )
 }

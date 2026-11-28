@@ -13,18 +13,25 @@
 import type { GrokPost } from '../types'
 import type { Widths } from './font'
 import { SF_BODY20, SF_QUOTE15, SF_TRACKING } from './font'
-import { GROK_MARK_PNG, VERIFIED_COLORS, X_APP_ICON_BOX, X_APP_ICONS } from './assets'
-import { segmentsOf } from './protocol'
+import { VERIFIED_COLORS, X_APP_ICON_BOX, X_APP_ICONS } from './assets'
+import { postText, segmentsOf } from './protocol'
 
-export const EMBED_MAX = 550
+/**
+ * The card fills the pane: as wide as the pane's body, up to this (a guard,
+ * not a design width; X's own embed stops at 550). Line counts were checked
+ * against Chromium from 250 to 1100 px.
+ */
+export const EMBED_MAX = 1200
 export const EMBED_MIN = 250
+/** The tallest a photo draws (a portrait photo at X's 550 px embed width): a wider card crops it, as X does. */
+const MEDIA_MAX = Math.round(550 * 1.25)
 
 /** A picture the embed draws: its data: URL and, once known, its own size. */
 export type EmbedPicture = { data: string; width: number; height: number } | null
 
 export type EmbedInput = {
   post: GrokPost
-  /** The width to lay out at, in CSS pixels (kept between 250 and 550, as the embed is). */
+  /** The width to lay out at, in CSS pixels (kept between EMBED_MIN and EMBED_MAX). */
   width: number
   avatar: EmbedPicture
   media: readonly EmbedPicture[]
@@ -34,8 +41,18 @@ export type EmbedInput = {
   offsetMinutes: number
   /** At most this many lines of the post's text, the rest cut with "…". */
   maxLines?: number
-  /** X's social-context line above the avatar, with the Grok mark: "Best match". */
-  context?: string | null
+  /**
+   * The post as a short preview: its text cut to PREVIEW.lines, its pictures
+   * to a strip PREVIEW.media px tall, the quoted post to PREVIEW.quotedLines
+   * lines without its pictures.
+   */
+  isPreview?: boolean
+  /**
+   * X's own fold link on its own line under the post's text: "Show more"
+   * under a preview's cut (`more`, opens it), "Show less" under an opened
+   * post's last line (`less`, folds it), none on a short post.
+   */
+  fold?: 'more' | 'less'
   /**
    * The embed's like / Reply / Copy link row and its "Read N replies" button.
    * Off where they'd only be pictures of buttons: real ones are drawn beside it.
@@ -58,8 +75,6 @@ const BORDER = 1
 const ARTICLE_PAD_X = 16
 const ARTICLE_PAD_Y = 12
 const HEADER = 48 + 12
-/** X's social-context line: 16 px, then 4 px to the header. */
-const CONTEXT = 16 + 4
 /**
  * The foot, on one 12 px step: the time's 20 px line, 12 px, the hairline,
  * 12 px, the counts' 20 px line, then the card's own 12 px padding.
@@ -156,9 +171,9 @@ export function shownText(text: string): string {
 
 function mediaHeight(count: number, width: number, first: EmbedPicture): number {
   if (count === 0) return 0
-  if (count === 1 && first !== null && first.width > 0) return Math.round(Math.min(width * 1.25, (width * first.height) / first.width))
+  if (count === 1 && first !== null && first.width > 0) return Math.round(Math.min(width * 1.25, MEDIA_MAX, (width * first.height) / first.width))
 
-  return Math.round(width * 0.5625)
+  return Math.round(Math.min(MEDIA_MAX, width * 0.5625))
 }
 
 export type Layout = {
@@ -166,35 +181,92 @@ export type Layout = {
   height: number
   content: number
   bodyLines: number
+  /** Whether the text runs past what's drawn, so its last line ends in "…". */
+  isCut: boolean
+  /** The fold link's top, in px from the card's top; null without one. */
+  foldTop: number | null
   mediaHeight: number
   quotedLines: number
   quotedMediaHeight: number
+}
+
+/**
+ * The fold link's line under the text, as X sets "Show more" in its timeline:
+ * 15/20 px in the link blue, left-aligned with the text, 4 px under the last
+ * line (whose descenders end 1.3 px into that gap). `width` is "Show more" at
+ * 15 px San Francisco as Chromium draws it, the wider of the two labels.
+ */
+export const FOLD = { height: 20, gap: 4, width: 77 } as const
+
+
+/** How much of a post a preview keeps. */
+export const PREVIEW = { lines: 4, media: 140, quotedLines: 2 } as const
+
+/**
+ * How many drawn lines a preview of `text` takes, counting toward `limit`
+ * only lines with words on them, so a cut never lands on a blank line (or
+ * the blank between paragraphs) where nothing shows that there's more. The
+ * preview ends on the limit-th line with words; `isCut` when more follow.
+ */
+export function previewLines(text: string, width: number, limit: number): { lines: number; isCut: boolean } {
+  const paragraphs = shownText(text).replace(/\s+$/, '').split('\n')
+  let lines = 0
+  let words = 0
+  for (const [i, paragraph] of paragraphs.entries()) {
+    if (paragraph.trim() === '') {
+      lines += 1
+      continue
+    }
+    const own = lineCount(paragraph, width, 20, SF_BODY20)
+    if (words + own >= limit) {
+      const isLast = i === paragraphs.length - 1
+      return { lines: lines + (limit - words), isCut: words + own > limit || !isLast }
+    }
+    lines += own
+    words += own
+  }
+
+  return { lines, isCut: false }
+}
+
+/** The line limit the text is drawn at: the caller's, and at most PREVIEW.lines in a preview. */
+function linesOf(input: EmbedInput): number | undefined {
+  if (input.isPreview !== true) return input.maxLines
+
+  return Math.min(input.maxLines ?? PREVIEW.lines, PREVIEW.lines)
 }
 
 export function layoutOf(input: EmbedInput): Layout {
   const width = Math.round(Math.min(EMBED_MAX, Math.max(EMBED_MIN, input.width)))
   const content = width - 2 * BORDER - 2 * ARTICLE_PAD_X
   const { post } = input
-  const allLines = lineCount(shownText(post.text), content, 20, SF_BODY20)
-  const bodyLines = input.maxLines === undefined ? allLines : Math.min(allLines, input.maxLines)
-  const media = mediaHeight(post.media.length, content - 2 * BORDER, input.media[0] ?? null)
+  const allLines = lineCount(shownText(postText(post)), content, 20, SF_BODY20)
+  const maxLines = linesOf(input)
+  const isPreview = input.isPreview === true
+  const preview = isPreview && maxLines !== undefined ? previewLines(postText(post), content, maxLines) : null
+  const bodyLines = preview !== null ? preview.lines : maxLines === undefined ? allLines : Math.min(allLines, maxLines)
+  const fullMedia = mediaHeight(post.media.length, content - 2 * BORDER, input.media[0] ?? null)
+  const media = isPreview ? Math.min(fullMedia, PREVIEW.media) : fullMedia
   const quoted = post.quoted
   const quotedInner = content - 2 * BORDER
-  const quotedLines = quoted === null ? 0 : Math.min(lineCount(shownText(quoted.text), quotedInner - 2 * QUOTED_PAD_X, 15, SF_QUOTE15), 6)
-  const quotedMedia = quoted === null ? 0 : mediaHeight(quoted.media.length, quotedInner, input.quotedMedia[0] ?? null)
+  const quotedLines = quoted === null ? 0 : Math.min(lineCount(shownText(postText(quoted)), quotedInner - 2 * QUOTED_PAD_X, 15, SF_QUOTE15), isPreview ? PREVIEW.quotedLines : 6)
+  const quotedMedia = quoted === null || isPreview ? 0 : mediaHeight(quoted.media.length, quotedInner, input.quotedMedia[0] ?? null)
 
+  const textEnd = BORDER + ARTICLE_PAD_Y + HEADER + (post.replyTo === null ? 0 : REPLY_TO) + bodyLines * BODY_LINE
+  const foldTop = input.fold === undefined ? null : textEnd + FOLD.gap
   const height =
     2 * BORDER +
     2 * ARTICLE_PAD_Y +
     HEADER +
-    (input.context ? CONTEXT : 0) +
     (post.replyTo === null ? 0 : REPLY_TO) +
     bodyLines * BODY_LINE +
+    (foldTop === null ? 0 : FOLD.gap + FOLD.height) +
     (media === 0 ? 0 : MEDIA_MARGIN + media + 2 * BORDER) +
-    (quoted === null ? 0 : 2 * QUOTED_MARGIN + 2 * BORDER + QUOTED_HEADER + QUOTED_BODY_MARGIN + quotedLines * QUOTED_LINE + quotedMedia) +
+    // The quoted post's bottom margin drops when the foot follows it (`.quoted:has(+ .foot)`).
+    (quoted === null ? 0 : (input.bar ? 1 : 2) * QUOTED_MARGIN + 2 * BORDER + QUOTED_HEADER + QUOTED_BODY_MARGIN + quotedLines * QUOTED_LINE + quotedMedia) +
     (input.bar ? STEP + FOOT : INFO + (input.actions === false ? 0 : ACTIONS + REPLIES))
 
-  return { width, height, content, bodyLines, mediaHeight: media, quotedLines, quotedMediaHeight: quotedMedia }
+  return { width, height, content, bodyLines, isCut: preview !== null ? preview.isCut : bodyLines < allLines, foldTop, mediaHeight: media, quotedLines, quotedMediaHeight: quotedMedia }
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +321,11 @@ const ICON = {
   play: 'M21 12L4 2v20l17-10z',
 } as const
 
+/** X's fold link, on its own line: "Show more" or "Show less". */
+function foldHtml(fold: 'more' | 'less'): string {
+  return `<div class="foldrow"><span class="fold">${fold === 'more' ? 'Show more' : 'Show less'}</span></div>`
+}
+
 function svgIcon(d: string, cls: string, viewBox = '0 0 24 24', fillRule = false): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" class="${cls}"><g><path${fillRule ? ' fill-rule="evenodd"' : ''} d="${d}"/></g></svg>`
 }
@@ -299,16 +376,13 @@ function mediaHtml(post: GrokPost, pictures: readonly EmbedPicture[], height: nu
 
 const STYLE = `
 .t{--border:1px solid rgba(15,20,25,.13);--font:rgb(15,20,25);--secondary:rgba(15,20,25,.58);--bg:rgba(255,255,255,.55);--blue2:rgb(0,111,214);--red:rgb(249,24,128);--blue:rgb(29,155,240);--tile:rgba(15,20,25,.06)}
-@media (prefers-color-scheme: dark){.t{--border:1px solid rgba(255,255,255,.14);--font:rgb(231,233,234);--secondary:rgba(231,233,234,.58);--bg:rgba(255,255,255,.035);--blue2:rgb(29,155,240);--tile:rgba(255,255,255,.06)}.ctxicon img{filter:invert(1)}}
+@media (prefers-color-scheme: dark){.t{--border:1px solid rgba(255,255,255,.14);--font:rgb(231,233,234);--secondary:rgba(231,233,234,.58);--bg:rgba(255,255,255,.035);--blue2:rgb(29,155,240);--tile:rgba(255,255,255,.06)}}
 .foot{flex:none;margin-top:${STEP}px;display:flex;flex-direction:column;row-gap:${STEP}px}
 .when{height:20px;font-size:15px;line-height:20px;color:var(--secondary);white-space:nowrap}
 .rule{height:1px;background:var(--font);opacity:.14}
 .stats{height:20px;display:grid;grid-template-columns:repeat(var(--n),1fr);align-items:center;color:var(--secondary);font-size:13px;line-height:20px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .stat{display:flex;align-items:center;gap:4px;min-width:0}
 .stat svg{width:20px;height:20px;fill:currentColor;flex:none}
-.ctx{flex:none;display:flex;align-items:center;gap:8px;height:16px;margin-bottom:4px;font-size:13px;line-height:16px;font-weight:700;color:var(--secondary);white-space:nowrap}
-.ctxicon{flex:none;width:48px;display:flex;justify-content:flex-end}
-.ctxicon img{width:15px;height:auto;opacity:.7}
 :where(.t,.t *){margin:0;padding:0;box-sizing:border-box}
 .quoted:has(+ .foot){margin-bottom:0}
 .t{width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;color:var(--font);-webkit-font-smoothing:antialiased}
@@ -325,7 +399,9 @@ const STYLE = `
 .vicon{margin-left:2px;max-width:20px;max-height:20px;height:1.25em;fill:currentColor;vertical-align:text-bottom}
 .meta{display:flex}
 .username{color:var(--secondary);text-overflow:ellipsis;overflow:hidden}
-.brand{margin-inline-start:auto;flex:none}
+.brand{margin-inline-start:auto;flex:none;display:flex;align-items:flex-start;column-gap:8px;height:24px}
+.foldrow{flex:none;display:flex;height:${FOLD.height}px;margin-top:${FOLD.gap}px}
+.fold{font-size:15px;line-height:${FOLD.height}px;color:var(--blue2);white-space:nowrap}
 .xicon{width:23.75px;height:23.75px;fill:var(--font)}
 .replyto{flex:none;color:var(--secondary);font-size:15px;line-height:20px;margin-bottom:4px}
 .bodywrap{flex:1 1 auto;min-height:0;overflow:hidden}
@@ -396,32 +472,43 @@ function actionsHtml(likes: number | null, replies: number | null): string {
 }
 
 /** The post as X's embedded tweet: an SVG holding the embed's HTML, `width` wide and as tall as it lays out. */
-export function embedSvg(input: EmbedInput): { source: string; width: number; height: number } {
+/** Whether a preview leaves anything of the post out, so it needs a "Show more". */
+export function isLongPost(post: GrokPost, width = EMBED_MAX): boolean {
+  const input: EmbedInput = { post, width, avatar: null, media: [], quotedAvatar: null, quotedMedia: [], offsetMinutes: 0, bar: true, id: 'long' }
+
+  return layoutOf({ ...input, isPreview: true }).height < layoutOf(input).height
+}
+
+export function embedSvg(input: EmbedInput): { source: string; width: number; height: number; foldTop: number | null } {
   const layout = layoutOf(input)
   const { post } = input
   const quoted = post.quoted
   const time = embedTime(post.createdAt, input.offsetMinutes)
   const likes = post.metrics.likes
   const replies = post.metrics.replies
-  const clamp = input.maxLines === undefined ? '' : ` clamp" style="-webkit-line-clamp:${input.maxLines}`
+  const maxLines = linesOf(input)
+  // A cut text ends in "…", as X cuts a post before its "Show more". A preview
+  // is clamped at the lines it draws: blank lines between paragraphs count
+  // there, though not toward the preview's limit.
+  const clamp = maxLines === undefined || !layout.isCut ? '' : ` clamp" style="-webkit-line-clamp:${input.isPreview === true ? layout.bodyLines : maxLines}`
   const id = input.id.replace(/[^\w-]/g, '')
 
   const html =
     `<div xmlns="http://www.w3.org/1999/xhtml" class="t"><div class="root"><div class="article">` +
-    (input.context ? `<div class="ctx"><span class="ctxicon"><img src="${GROK_MARK_PNG}" alt=""/></span><span>${esc(input.context)}</span></div>` : '') +
     `<div class="header"><div class="avatar">${avatarHtml(input.avatar, post.author.name, 48)}</div>` +
     `<div class="author"><div class="name"><span class="nametext">${esc(post.author.name)}</span>${badge(post.author.verified, `${id}-v`)}</div>` +
     `<div class="meta"><span class="username">@${esc(post.author.username)}</span></div></div>` +
     `<div class="brand">${svgIcon(ICON.x, 'xicon')}</div></div>` +
     (post.replyTo === null ? '' : `<div class="replyto">Replying to <span class="link">@${esc(post.replyTo)}</span></div>`) +
-    `<div class="bodywrap"><p class="body${clamp}" dir="auto">${bodyHtml(post.text)}</p></div>` +
+    `<div class="bodywrap"><p class="body${clamp}" dir="auto">${bodyHtml(postText(post))}</p></div>` +
+    (input.fold === undefined ? '' : foldHtml(input.fold)) +
     mediaHtml(post, input.media, layout.mediaHeight, true) +
     (quoted === null
       ? ''
       : `<div class="quoted"><div class="qheader"><div class="qavatar">${avatarHtml(input.quotedAvatar, quoted.author.name, 20)}</div>` +
         `<div class="qauthor"><span class="qname">${esc(quoted.author.name)}</span>${badge(quoted.author.verified, `${id}-qv`)}<span class="qusername">@${esc(quoted.author.username)}</span></div></div>` +
-        `<p class="qbody clamp" style="-webkit-line-clamp:${layout.quotedLines}" dir="auto">${bodyHtml(quoted.text)}</p>` +
-        mediaHtml(quoted, input.quotedMedia, layout.quotedMediaHeight, false) +
+        `<p class="qbody clamp" style="-webkit-line-clamp:${layout.quotedLines}" dir="auto">${bodyHtml(postText(quoted))}</p>` +
+        (input.isPreview === true ? '' : mediaHtml(quoted, input.quotedMedia, layout.quotedMediaHeight, false)) +
         `</div>`) +
     (input.bar
       ? `<div class="foot"><div class="when">${esc(time ?? '')}</div><div class="rule"></div>${statsHtml(post, layout.content)}</div>`
@@ -434,5 +521,28 @@ export function embedSvg(input: EmbedInput): { source: string; width: number; he
     `<style>${STYLE.replace(/\n/g, '')}</style>` +
     `<foreignObject x="0" y="0" width="${layout.width}" height="${layout.height}">${html}</foreignObject></svg>`
 
-  return { source, width: layout.width, height: layout.height }
+  return { source, width: layout.width, height: layout.height, foldTop: layout.foldTop }
+}
+
+/**
+ * The card's hover state, as X's embed has: a faint tint over the whole card,
+ * on its rounded edge, and, on a card that folds, the "Show more" link
+ * underlined as X underlines a link under the pointer. The underline is the
+ * browser's own: the label set again in the card's font at the card's
+ * position, its letters see-through, so only the underline shows. Drawn at
+ * the card's own pixel size, as the card is, so it lands on the label.
+ */
+export function hoverTint(width: number, height: number, fold: { top: number; label: string } | null = null): string {
+  const underline =
+    fold === null
+      ? ''
+      : `<foreignObject x="17" y="${fold.top}" width="${width - 34}" height="${FOLD.height}">` +
+        `<div xmlns="http://www.w3.org/1999/xhtml" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:${FOLD.height}px;white-space:nowrap;-webkit-font-smoothing:antialiased">` +
+        `<span class="u" style="color:transparent;text-decoration:underline">${fold.label}</span></div></foreignObject>`
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">` +
+    `<style>rect{fill:rgba(15,20,25,.035)}.u{text-decoration-color:rgb(0,111,214)!important}@media (prefers-color-scheme: dark){rect{fill:rgba(255,255,255,.035)}.u{text-decoration-color:rgb(29,155,240)!important}}</style>` +
+    `<rect width="${width}" height="${height}" rx="12"/>${underline}</svg>`
+  )
 }

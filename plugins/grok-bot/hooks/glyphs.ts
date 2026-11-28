@@ -7,6 +7,7 @@
 
 import type { GrokPicture, GrokVerified } from '../types'
 import type { XIcon } from './assets'
+import { FACE_WORKING } from './face'
 import { GROK_BOT_ICON_PNG, GROK_MARK_PNG, GROK_MARK_SIZE, VERIFIED, VERIFIED_COLORS, X_APP_ICON_BOX, X_APP_ICONS, X_ICON_BOX, X_ICONS, X_LOGO } from './assets'
 
 /** X's own colors, light then dark. */
@@ -54,7 +55,24 @@ export function grokMark(size: number, slot = size, height = 20): string {
   return (
     open(slot, height) +
     `<style>@media (prefers-color-scheme: dark){image{filter:invert(1)}}</style>` +
-    `<image href="${GROK_MARK_PNG}" xlink:href="${GROK_MARK_PNG}" x="${x}" y="${y}" width="${width}" height="${size}"/></svg>`
+    `<image href="${GROK_MARK_PNG}" x="${x}" y="${y}" width="${width}" height="${size}"/></svg>`
+  )
+}
+
+/**
+ * The Grok Bot face holding still, at the first pose of its working loop: the
+ * same drawing as faceSvg, for surfaces that don't animate.
+ */
+export function faceStill(size: number, id: string): string {
+  const mask = `fs-${id.replace(/[^\w-]/g, '')}`
+  const first = (values: string) => values.slice(0, values.indexOf(';'))
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="6.5 6.5 27 27" width="${size}" height="${size}">` +
+    `<style>.ink{fill:#141413}@media (prefers-color-scheme: dark){.ink{fill:#faf9f5}}</style>` +
+    `<defs><mask id="${mask}" maskUnits="userSpaceOnUse" x="0" y="0" width="40" height="40"><rect width="40" height="40" fill="#fff"/>` +
+    `<path fill="#000" stroke="#000" stroke-width=".45" stroke-linejoin="round" d="${first(FACE_WORKING.eyes)}"/></mask></defs>` +
+    `<path class="ink" mask="url(#${mask})" d="${first(FACE_WORKING.body)}"/></svg>`
   )
 }
 
@@ -65,7 +83,7 @@ export function grokBotIcon(size: number): string {
   return (
     open(size, size) +
     `<defs><clipPath id="${clip}"><rect width="${size}" height="${size}" rx="${size * 0.225}"/></clipPath></defs>` +
-    `<image href="${GROK_BOT_ICON_PNG}" xlink:href="${GROK_BOT_ICON_PNG}" width="${size}" height="${size}" clip-path="url(#${clip})"/></svg>`
+    `<image href="${GROK_BOT_ICON_PNG}" width="${size}" height="${size}" clip-path="url(#${clip})"/></svg>`
   )
 }
 
@@ -93,6 +111,7 @@ export function xIcon(name: XIcon, tone: Tone = 'dim', size = 16, height = size)
     `<svg y="${y}" width="${size}" height="${size}" viewBox="0 0 ${box} ${box}"><path class="${tone}" fill="currentColor" d="${d}"/></svg></svg>`
   )
 }
+
 
 /** The X mark, `size` square, in the text color. */
 export function xLogo(size = 16): string {
@@ -123,7 +142,7 @@ export function avatar(picture: GrokPicture | null, size: number, name: string, 
     return (
       open(size, size) +
       `<defs><clipPath id="${clip}"><circle cx="${size / 2}" cy="${size / 2}" r="${size / 2}"/></clipPath></defs>` +
-      `<image href="${data}" xlink:href="${data}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clip})"/></svg>`
+      `<image href="${data}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clip})"/></svg>`
     )
   }
   const letter = ([...name.trim()][0] ?? '?').toUpperCase().replace(/[<>&"]/g, '')
@@ -148,7 +167,7 @@ export function mediaFrame(picture: GrokPicture | null, width: number, height: n
   const image =
     data === null
       ? ''
-      : `<g clip-path="url(#${clip})"><image href="${data}" xlink:href="${data}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/></g>`
+      : `<g clip-path="url(#${clip})"><image href="${data}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/></g>`
   const play = options.isVideo
     ? `<circle cx="${width / 2}" cy="${height / 2}" r="22" fill="#1d9bf0"/><svg x="${width / 2 - 11}" y="${height / 2 - 11}" width="22" height="22" viewBox="0 0 ${X_ICON_BOX} ${X_ICON_BOX}"><path fill="#fff" d="${X_ICONS['play-filled']}"/></svg>`
     : ''

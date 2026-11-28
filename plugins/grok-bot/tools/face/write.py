@@ -19,13 +19,18 @@ template = '''
 /**
  * The face as an animated SVG, `size` px square: the body in the text color
  * (white on dark, as the app draws it), the eyes cut out of it, their 14-point
- * outlines rounded off by a thin round-joined stroke. SMIL runs only
- * where the Svg is drawn interactive (`isInteractive`).
+ * outlines rounded off by a thin round-joined stroke.
+ *
+ * `atSeconds` is where in the loop the drawing starts (any clock: it is taken
+ * modulo the loop). A surface that rebuilds the picture on each redraw starts
+ * its animation over, so a caller that redraws passes the time, and each new
+ * picture carries on where the last one was.
  */
-export function faceSvg(size: number, id: string): string {
+export function faceSvg(size: number, id: string, atSeconds = 0): string {
   const mask = `fm-${id.replace(/[^\\w-]/g, '')}`
   const first = (values: string) => values.slice(0, values.indexOf(';'))
-  const animate = (values: string) => `<animate attributeName="d" dur="${FACE_WORKING.seconds}s" repeatCount="indefinite" calcMode="linear" values="${values}"/>`
+  const at = Math.round((((atSeconds % FACE_WORKING.seconds) + FACE_WORKING.seconds) % FACE_WORKING.seconds) * 100) / 100
+  const animate = (values: string) => `<animate attributeName="d" begin="-${at}s" dur="${FACE_WORKING.seconds}s" repeatCount="indefinite" calcMode="linear" values="${values}"/>`
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="6.5 6.5 27 27" width="${size}" height="${size}">` +

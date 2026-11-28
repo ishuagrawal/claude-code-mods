@@ -2,12 +2,14 @@
 // `sand-shimmer-text` style, copied exactly. The text is clipped to a gradient
 // that runs from the text color at 40% up to full and back, twice the line's
 // width, sliding from 200% to −200% over 2.2 s in 60 steps, forever. Drawn as
-// HTML inside an SVG, where the surface runs CSS animation (`isInteractive`).
+// HTML inside an SVG image, where Chromium still runs the CSS animation.
 
 import { SF_QUOTE15 } from './font'
 
 const FONT_SIZE = 12
 const LINE = 17
+/** One sweep of the shimmer, in seconds. */
+const SWEEP = 2.2
 
 function esc(text: string): string {
   return text
@@ -28,13 +30,17 @@ export function shimmerWidth(text: string): number {
   return Math.ceil(em * FONT_SIZE * 1.04) + 2
 }
 
-/** The status line as a shimmering SVG, at most `maxWidth` px wide (cut with "…" past it). */
-export function shimmerSvg(text: string, maxWidth: number): { source: string; width: number; height: number } {
+/**
+ * The status line as a shimmering SVG, at most `maxWidth` px wide (cut with "…" past it).
+ * `atSeconds` is where in the sweep it starts, as faceSvg's: a redraw carries on, not over.
+ */
+export function shimmerSvg(text: string, maxWidth: number, atSeconds = 0): { source: string; width: number; height: number } {
   const width = Math.max(8, Math.min(maxWidth, shimmerWidth(text)))
+  const at = Math.round((((atSeconds % SWEEP) + SWEEP) % SWEEP) * 100) / 100
   const style =
     `.l{--ink:#141413;font:${FONT_SIZE}px/${LINE}px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;` +
     `background-image:linear-gradient(90deg,color-mix(in srgb,var(--ink) 40%,transparent) 0%,color-mix(in srgb,var(--ink) 40%,transparent) 25%,var(--ink) 60%,color-mix(in srgb,var(--ink) 40%,transparent) 75%,color-mix(in srgb,var(--ink) 40%,transparent) 100%);` +
-    `background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;animation:sh 2.2s steps(60,end) infinite}` +
+    `background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;animation:sh ${SWEEP}s steps(60,end) -${at}s infinite}` +
     `@media (prefers-color-scheme: dark){.l{--ink:#faf9f5}}` +
     `@media (prefers-reduced-motion: reduce){.l{animation:none}}` +
     `@keyframes sh{0%{background-position:200% 0}to{background-position:-200% 0}}`

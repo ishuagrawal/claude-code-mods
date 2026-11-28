@@ -96,15 +96,17 @@ export type GrokView = { jobId: string | null; expanded: string[] }
 
 declare module 'claude-code' {
   interface PluginState {
-    grok: {
+    'grok-bot': {
       /** Job ids, oldest first. */
       order: Shaped<string[]>
       job: StateFamily<Shaped<GrokJob | null>>
       picture: StateFamily<Shaped<GrokPicture | null>>
       view: Shaped<GrokView>
+      /** Posts shown whole rather than as short previews, as `jobId:postKey`. */
+      opened: Shaped<string[]>
       tunnel: Shaped<GrokTunnel>
-      /** Counts seconds while a job works, so timers redraw. */
-      tick: number
+      /** Counts minutes while a job works, so running times redraw. */
+      minute: number
     }
   }
 }

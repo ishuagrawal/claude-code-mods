@@ -1,9 +1,9 @@
-// Grok Bot's wire protocol (t3-grok-bot/v1, as t3code speaks it) and the shapes
+// Grok Bot's wire protocol (the protocol name it expects) and the shapes
 // the mod draws: posts and people. Pure functions, so the tests cover them.
 
 import type { GrokMedia, GrokPost, GrokUser, GrokVerified } from '../types'
 
-export const PROTOCOL = 't3-grok-bot/v1'
+export const PROTOCOL = 'grok-bot/v1'
 export const MAX_PAYLOAD_BYTES = 1024 * 1024
 
 // ---------------------------------------------------------------------------
@@ -19,7 +19,7 @@ export type BotDefinition = {
   enabled: boolean
 }
 
-/** The bots in a bots.json (t3code's standalone config), as t3code reads it. */
+/** The bots in ~/.config/grok-bot/bots.json. */
 export function botsOf(text: string | null): BotDefinition[] {
   if (text === null) return []
   let parsed: unknown
@@ -90,7 +90,8 @@ export const RESPONSE_FORMAT = {
     'quoted (the quoted post in this same shape, or null), replyTo (username or null), ' +
     'linkPreview ({ url, title, domain, imageUrl } or null), isBestMatch (true for the single best match when you were asked to find one), note (one short line on why it is included, optional) }',
   users:
-    'Array of X accounts your answer is about (when asked about a person or account). Each: { name, username, avatarUrl, verified, bio, location, url, joinedAt (ISO 8601), followersCount, followingCount, postsCount }',
+    'Array of X accounts, ONLY when the task itself asks about an account (its profile, bio, followers, following or post count). ' +
+    'Never include an account just because it wrote, quoted or was mentioned in a post; for a task about posts, leave data.users out. Each:{ name, username, avatarUrl, verified, bio, location, url, joinedAt (ISO 8601), followersCount, followingCount, postsCount }',
 } as const
 
 export const TASK_SUFFIX = [
@@ -150,7 +151,7 @@ export function envelopeOf(input: {
 }
 
 // ---------------------------------------------------------------------------
-// What Grok sends back (t3code's parseGrokBotCallback)
+// What Grok sends back
 
 export type CallbackStatus = 'progress' | 'completed' | 'failed'
 export type Callback = { status: CallbackStatus; summary: string; output: string; data?: unknown; error?: string }
@@ -467,6 +468,24 @@ export type Segment = { kind: 'text'; text: string } | { kind: 'mention'; userna
 const SEGMENTS = /(https?:\/\/[^\s]+)|(?<![\w@/.])@([A-Za-z0-9_]{1,15})(?![\w@])/giu
 
 /** A post's text split as the Grok Bot app splits it: plain text, @mentions and links. */
+/**
+ * A post's text as X shows it. The API's text ends in a t.co link for each
+ * thing X draws as a card instead: the quoted post, the photos or video, the
+ * link preview. X hides those trailing links, so this does too (the stored
+ * text, which Claude reads, keeps them).
+ */
+export function postText(post: Pick<GrokPost, 'text' | 'quoted' | 'media' | 'linkPreview'>): string {
+  const cards = (post.quoted === null ? 0 : 1) + (post.media.length === 0 ? 0 : 1) + (post.linkPreview === null ? 0 : 1)
+  let text = post.text.replace(/\s+$/, '')
+  for (let i = 0; i < cards; i += 1) {
+    const cut = text.replace(/\s*https?:\/\/t\.co\/\w+$/, '')
+    if (cut === text) break
+    text = cut
+  }
+
+  return text
+}
+
 export function segmentsOf(text: string): Segment[] {
   const out: Segment[] = []
   let at = 0
