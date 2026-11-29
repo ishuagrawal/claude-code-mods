@@ -112,7 +112,7 @@ const { posts } = resultsOf({
     },
   ],
 })
-const CARD_W = 560
+const CARD_W = 600
 const first = embedSvg({
   post: posts[0],
   width: CARD_W,
@@ -146,59 +146,65 @@ const row = (lead, title, meta, time) => `
   <div class="row">
     <div class="lead">${lead}</div>
     <div class="body"><div class="title">${esc(title)}</div><div class="meta">${meta}</div></div>
-    ${time === null ? '' : `<div class="time">${time}</div>`}
-    <div class="open">Open</div>
+    <div class="time">${time}</div>
   </div>`
 
-// Both cards centred on the space under the title.
-const DETAIL_H = 18 + 22 + 14 + first.height + 20
-const LIST_H = 18 + 40 + 10 + 3 * 61 + 8
-const BODY_TOP = 150
-const BODY_H = 1252 * 0 + 694 - BODY_TOP - 34
-const DETAIL_TOP = Math.round(BODY_TOP + (BODY_H - DETAIL_H) / 2)
-const LIST_TOP = Math.round(BODY_TOP + (BODY_H - LIST_H) / 2)
-const status = shimmerSvg('Searching posts that mention @lumenapp', 300, 0.9)
+// The story, top to bottom in one chat: what you ask, the task Claude hands Grok Bot, the post it
+// found as X draws it, and Claude's answer. Beside it, the name, what it does, and two more tasks.
+const W = 1252
+const CHAT_W = CARD_W + 44
+const PROMPT_H = 44
+const CHAT_H = 22 + PROMPT_H + 18 + 24 + 12 + first.height + 16 + 44 + 22
+const H = Math.max(640, CHAT_H + 2 * 40)
+const CHAT_TOP = Math.round((H - CHAT_H) / 2)
+const status = shimmerSvg('Searching X for bug reports', 220, 0.9)
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 ${fontFaces}
-:root{--stage:#F9F7F4;--card:#fff;--text:#141413;--muted:#73726C;--hair:rgba(31,30,29,.10);--sans:"Anthropic Sans",-apple-system,sans-serif;--serif:"Anthropic Serif",Georgia,serif}
+:root{--stage:#F9F7F4;--card:#fff;--text:#141413;--muted:#73726C;--hair:rgba(31,30,29,.10);--bubble:#F0EEE6;--sans:"Anthropic Sans",-apple-system,sans-serif;--serif:"Anthropic Serif",Georgia,serif}
 *{box-sizing:border-box;margin:0}
-body{width:1252px;height:694px;background:var(--stage);font-family:var(--sans);color:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden}
-.head{position:absolute;top:34px;left:0;right:0;text-align:center}
-.name{display:inline-flex;align-items:center;gap:14px;font-family:var(--serif);font-size:48px;letter-spacing:-.6px;line-height:1}
+body{width:${W}px;height:${H}px;background:var(--stage);font-family:var(--sans);color:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden;position:relative}
+.side{position:absolute;left:64px;top:0;bottom:0;width:${W - 64 - 48 - CHAT_W - 64}px;display:flex;flex-direction:column;justify-content:center}
+.name{display:flex;align-items:center;gap:14px;font-family:var(--serif);font-size:54px;letter-spacing:-.8px;line-height:1}
 .icon{border-radius:22.5%;box-shadow:0 0 0 1px rgba(31,30,29,.14),0 3px 10px rgba(40,32,20,.10)}
-.line{margin-top:12px;font-size:18.5px;color:var(--muted)}
-.card{position:absolute;background:var(--card);border-radius:12px;box-shadow:0 11px 30px rgba(40,32,20,.13);outline:.75px solid var(--hair)}
-.detail{left:60px;top:${DETAIL_TOP}px;width:${CARD_W + 40}px;padding:18px 20px 20px}
-.detail .top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
-.detail .top .t{font-size:15px;font-weight:500;flex:1}
-.detail .top .took{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
-.detail .posts{display:flex;flex-direction:column;gap:12px}
-.detail .fade{position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(rgba(255,255,255,0),#fff);border-radius:0 0 12px 12px}
-.list{left:${60 + CARD_W + 40 + 36}px;top:${LIST_TOP}px;width:${1252 - 60 - (60 + CARD_W + 40 + 36)}px;padding:18px 20px 8px}
-.list .top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.list .top .t{font-size:15px;font-weight:600}
-.list .top .s{font-size:12.5px;color:var(--muted)}
-.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:.75px solid var(--hair)}
-.row .lead{width:26px;height:26px;display:flex;align-items:center;justify-content:center;flex:none}
+.line{margin-top:18px;font-size:19px;line-height:1.45;color:var(--muted)}
+.more{margin-top:34px}
+.more .cap{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.card{background:var(--card);border-radius:14px;box-shadow:0 11px 30px rgba(40,32,20,.13);outline:.75px solid var(--hair)}
+.tasks{padding:2px 18px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0}
+.row + .row{border-top:.75px solid var(--hair)}
+.row .lead{width:24px;height:24px;flex:none}
 .row .body{flex:1;min-width:0}
-.row .title{font-size:14.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .title{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .meta{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;height:17px;display:flex;align-items:center}
 .row .time{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.row .open{font-size:12.5px;color:var(--text);padding-left:4px}
+.chat{position:absolute;right:64px;top:${CHAT_TOP}px;width:${CHAT_W}px;padding:22px}
+.ask{display:flex;justify-content:flex-end}
+.ask div{max-width:470px;background:var(--bubble);border-radius:18px;padding:11px 16px;font-size:15px;line-height:22px}
+.tool{display:flex;align-items:center;gap:9px;margin-top:18px;height:24px;font-size:14.5px}
+.tool .who{font-weight:600}
+.tool .sep{color:var(--muted)}
+.tool .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tool .took{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.post{margin-top:12px;line-height:0}
+.reply{margin-top:16px;font-size:15px;line-height:22px}
 </style></head><body>
-<div class="head">
-  <div class="name">${img(grokBotIcon(46), 46, 46, 'class="icon"')}Grok Bot</div>
-  <div class="line">Hands any task to your Grok Bot, and shows what it finds on X the way X shows it.</div>
+<div class="side">
+  <div class="name">${img(grokBotIcon(54), 54, 54, 'class="icon"')}Grok Bot</div>
+  <div class="line">Ask Claude for anything on X, or ask Grok by name. Your Grok Bot does the work, and the posts it finds come back the way X shows them.</div>
+  <div class="more">
+    <div class="cap">More tasks</div>
+    <div class="card tasks">
+      ${row(img(faceSvg(24, 'r1', 3.4), 24, 24), 'Bug reports about Lumen this week', img(status.source, status.width, status.height), '0:42')}
+      ${row(img(faceStill(24, 'r3'), 24, 24), 'Second opinion on the 2.4 roadmap', 'Good plan; ship pinned folders first', '2m 04s')}
+    </div>
+  </div>
 </div>
-<div class="card detail">
-  <div class="top">${img(xLogo(18), 18, 18)}<div class="t">Feature requests for Lumen this month</div><div class="took">1m 19s</div></div>
-  <div class="posts">${img(first.source, first.width, first.height)}</div>
-</div>
-<div class="card list">
-  <div class="top">${img(grokBotIcon(30), 30, 30, 'class="icon"')}<div><div class="t">Grok Bot</div><div class="s">Tasks Claude handed to Grok Bot, and what came back</div></div></div>
-  ${row(img(faceSvg(24, 'r1', 3.4), 24, 24), 'Bug reports about Lumen this week', img(status.source, status.width, status.height), '0:42')}
-  ${row(img(xLogo(18), 18, 18), 'Feature requests for Lumen this month', 'Found 23 posts; pinned folders asked for most', '1m 19s')}
-  ${row(img(faceStill(24, 'r3'), 24, 24), 'Second opinion on the 2.4 roadmap', 'Good plan; ship pinned folders first', '2m 04s')}
+<div class="card chat">
+  <div class="ask"><div>Ask Grok to find feature requests for Lumen on X this month</div></div>
+  <div class="tool">${img(xLogo(18), 18, 18)}<span class="who">Grok Bot</span><span class="sep">·</span><span class="t">Feature requests for Lumen this month</span><span class="took">1m 19s</span></div>
+  <div class="post">${img(first.source, first.width, first.height)}</div>
+  <div class="reply">Grok found 23 requests this month. Pinned folders come up the most, led by Maya’s post with 1.2K likes.</div>
 </div>
 </body></html>`
 
@@ -217,5 +223,5 @@ const chrome =
 if (chrome === undefined) throw new Error('No Chrome found: pass --chrome <path> or set CHROME_PATH.')
 const out = join(root, 'banner.png')
 // Light, whatever the system's appearance: the mod's drawings follow the page's color scheme.
-execFileSync(chrome, ['--headless=new', '--disable-gpu', '--blink-settings=preferredColorScheme=1', '--hide-scrollbars', '--force-device-scale-factor=2', '--window-size=1252,694', '--virtual-time-budget=3000', `--screenshot=${out}`, pathToFileURL(page).href], { stdio: 'ignore' })
+execFileSync(chrome, ['--headless=new', '--disable-gpu', '--blink-settings=preferredColorScheme=1', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${W},${H}`, '--virtual-time-budget=3000', `--screenshot=${out}`, pathToFileURL(page).href], { stdio: 'ignore' })
 console.log(out)

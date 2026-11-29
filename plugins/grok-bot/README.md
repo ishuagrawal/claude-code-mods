@@ -1,4 +1,4 @@
-![Grok Bot: a feature request for a product, found on X and drawn as X draws it, beside the pane's tasks](banner.png)
+![Grok Bot: a question to Claude, the task it hands Grok Bot, the post Grok found drawn as X draws it, and Claude's answer](banner.png)
 
 # Grok Bot
 
