@@ -1,4 +1,4 @@
-![Grok Bot: Claude asks Grok for posts showing a product's bug, Grok finds a user's screenshot of it drawn as X draws it, and Claude offers to fix it](banner.png)
+![Grok Bot: asked for a product's bug reports on X, Grok finds a user's screenshot of a bug, drawn as X draws it, and Claude offers to fix it](banner.png)
 
 # Grok Bot
 

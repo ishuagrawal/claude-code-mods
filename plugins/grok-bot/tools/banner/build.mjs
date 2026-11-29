@@ -84,75 +84,128 @@ function shoot(html, name, width, height, scale, out = join(work, `${name}.png`)
 
 // ---------------------------------------------------------------------------
 // Made-up pictures: a person's profile photo (generated, of no one real), and
-// her screenshot of the product's bug, drawn here
+// her screenshot of the product's bug, drawn here as HTML and captured by Chrome
 
 const svgData = svg => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
 const jpegData = path => `data:image/jpeg;base64,${readFileSync(path).toString('base64')}`
 const person = { data: jpegData(join(here, 'avatar.jpg')), width: 192, height: 192 }
 
-// Maya's screenshot of Lumen in dark mode: the editor turned dark, but the sidebar kept its
-// light-theme text and highlight, so its folders all but vanish. She circled it in red.
+// Maya's screenshot of Lumen, a polished notes app, in dark mode: everything turned dark but the
+// sidebar, which kept its light-theme text and highlight, so its names all but vanish. She
+// circled it in red.
 const SHOT_W = 1200
-const SHOT_H = 640
+const SHOT_H = 680
+// Small line icons, drawn as Lucide-style strokes.
+const icon = (d, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  star: '<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  bold: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
+  italic: '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
+  list: '<path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"/>',
+  check: '<path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+}
+const face = (initials, bg) => `<span class="av" style="background:${bg}">${initials}</span>`
 const shotHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box;margin:0}
-body{width:${SHOT_W}px;height:${SHOT_H}px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;-webkit-font-smoothing:antialiased;background:#0e0e10}
-.win{position:absolute;inset:0;background:#17171a;display:flex;flex-direction:column}
-.bar{height:52px;flex:none;display:flex;align-items:center;padding:0 20px;border-bottom:1px solid #2a2a2f;background:#1f1f23;position:relative}
-.dots{display:flex;gap:9px}.dots i{width:14px;height:14px;border-radius:50%;display:block}
-.bar .title{position:absolute;left:0;right:0;text-align:center;font-size:16px;font-weight:600;color:#d9d9de}
-.pill{margin-left:auto;display:flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:#16301f;color:#7fd99a;font-size:14px;font-weight:600;position:relative}
-.pill i{width:9px;height:9px;border-radius:50%;background:#3fbf6a;display:block}
+body{width:${SHOT_W}px;height:${SHOT_H}px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif;-webkit-font-smoothing:antialiased;background:#121215;color:#e8e8ec}
+.win{position:absolute;inset:0;display:flex;flex-direction:column}
+.bar{height:50px;flex:none;display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid #25252b;background:#17171b}
+.dots{display:flex;gap:8px;margin-right:110px}.dots i{width:13px;height:13px;border-radius:50%;display:block}
+.crumbs{display:flex;align-items:center;gap:8px;font-size:14px;color:#8a8a94}.crumbs b{color:#e8e8ec;font-weight:500}
+.right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.pill{display:flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:rgba(63,191,106,.12);color:#7fd99a;font-size:13px;font-weight:500}
+.pill i{width:7px;height:7px;border-radius:50%;background:#3fbf6a;display:block}
+.stack{display:flex}.stack .av{margin-left:-7px;box-shadow:0 0 0 2px #17171b}
+.av{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;flex:none}
+.share{height:30px;padding:0 14px;border-radius:8px;background:#7c6cf6;color:#fff;font-size:13.5px;font-weight:600;display:flex;align-items:center}
+.ghost{color:#8a8a94;display:flex}
 .main{flex:1;display:flex;min-height:0}
-.side{width:290px;flex:none;background:#202024;border-right:1px solid #2a2a2f;padding:20px 14px}
-/* the bug: the light theme's text and highlight, left behind on a dark sidebar */
-.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;color:#2b2b30;padding:0 10px 18px}
-.brand b{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#5b5bf0,#8b3fe0);display:flex;align-items:center;justify-content:center}
-.brand b::after{content:"";width:10px;height:10px;border-radius:50%;border:3px solid #fff}
-.search{height:36px;border-radius:9px;background:#2a2a2f;color:#34343a;font-size:15px;display:flex;align-items:center;padding:0 12px;margin-bottom:20px}
-.sec{font-size:12px;font-weight:700;letter-spacing:.06em;color:#303036;text-transform:uppercase;padding:0 10px 8px}
-.item{display:flex;align-items:center;gap:11px;height:38px;padding:0 10px;border-radius:8px;font-size:16.5px;color:#2e2e34}
-.item .n{margin-left:auto;font-size:14px;color:#2e2e34}
-.item.on{background:#e3e0f9;color:#3b2fb8;font-weight:600}
-.fi{width:17px;height:14px;border-radius:2px 3px 3px 3px;background:#2e2e34;flex:none}
-.item.on .fi{background:#8f84ee}
-.doc{flex:1;padding:40px 56px;min-width:0}
-.doc h1{font-size:36px;font-weight:700;color:#f2f2f0;letter-spacing:-.5px}
-.meta{margin-top:10px;font-size:15px;color:#8b8b93}
-.doc p{margin-top:22px;font-size:18px;line-height:1.6;color:#c9c9cf;max-width:700px}
-.todo{margin-top:20px;display:flex;flex-direction:column;gap:14px}
-.todo div{display:flex;align-items:center;gap:13px;font-size:18px;color:#c9c9cf}
-.todo s{color:#6d6d75}
-.box{width:21px;height:21px;border-radius:6px;border:1.5px solid #55555d;flex:none}
-.box.done{background:#6b6bf2;border-color:#6b6bf2;position:relative}
-.box.done::after{content:"";position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+/* The bug: the sidebar's colours are still the light theme's, on the dark theme's background. */
+.side{width:268px;flex:none;background:#1a1a1f;border-right:1px solid #25252b;padding:14px 12px;display:flex;flex-direction:column;color:#2d2d33}
+.ws{display:flex;align-items:center;gap:10px;padding:4px 8px 14px}
+.logo{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#6d5cf6,#a24de0);display:flex;align-items:center;justify-content:center;flex:none}
+.logo::after{content:"";width:10px;height:10px;border-radius:50%;border:3px solid #fff}
+.ws .n{font-size:15px;font-weight:700}.ws .s{font-size:12px}
+.find{height:34px;border-radius:8px;background:#212126;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:13.5px;margin-bottom:10px}
+.find kbd{margin-left:auto;font:inherit;font-size:12px}
+.nav{display:flex;align-items:center;gap:10px;height:32px;padding:0 9px;border-radius:7px;font-size:14.5px}
+.nav .c{margin-left:auto;font-size:12.5px}
+.nav.on{background:#ebe8fd;color:#4b3cc9;font-weight:600}
+.sec{font-size:11.5px;font-weight:600;letter-spacing:.04em;padding:16px 9px 6px;display:flex;justify-content:space-between}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;margin:0 4px}
+.me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:8px 6px 2px;font-size:14px}
+.doc{flex:1;display:flex;flex-direction:column;min-width:0}
+.tools{height:44px;flex:none;display:flex;align-items:center;gap:18px;padding:0 48px;color:#7a7a84;border-bottom:1px solid #1f1f24}
+.tools .sep{width:1px;height:18px;background:#2a2a30}
+.tools .last{margin-left:auto;font-size:13px;color:#6e6e78}
+.page{padding:26px 64px 0;overflow:hidden}
+.emoji{font-size:40px;line-height:1}
+h1{margin-top:10px;font-size:34px;font-weight:700;letter-spacing:-.6px;color:#f3f3f5}
+.props{margin-top:16px;display:grid;grid-template-columns:110px 1fr;row-gap:10px;font-size:14px;align-items:center}
+.props .k{color:#7a7a84}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:6px;font-size:13px;font-weight:500}
+.who{display:flex;align-items:center;gap:8px;color:#d8d8de}.who .av{width:22px;height:22px;font-size:10px}
+h2{margin-top:22px;font-size:19px;font-weight:650;color:#f3f3f5}
+.todo{margin-top:12px;display:flex;flex-direction:column;gap:10px}
+.todo div{display:flex;align-items:center;gap:12px;font-size:15.5px;color:#d4d4da}
+.todo s{color:#64646e}
+.box{width:18px;height:18px;border-radius:5px;border:1.5px solid #4a4a54;flex:none;position:relative}
+.box.done{background:#7c6cf6;border-color:#7c6cf6}
+.box.done::after{content:"";position:absolute;left:5px;top:1.5px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.callout{margin-top:18px;display:flex;gap:12px;padding:14px 16px;border-radius:10px;background:#1c1b26;border:1px solid #2b2840;font-size:15px;color:#cfcfe0;max-width:720px}
 .mark{position:absolute;left:0;top:0}
 </style></head><body><div class="win">
 <div class="bar"><div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
-<div class="title">Q1 launch plan</div><div class="pill"><i></i>Offline · saved</div></div>
+<div class="crumbs">Launch <span>/</span> <b>Q1 launch plan</b></div>
+<div class="right"><div class="pill"><i></i>Offline · saved</div>
+<div class="stack">${face('AP', '#5b8def')}${face('RC', '#e0874f')}${face('JL', '#2fa7a0')}</div>
+<div class="share">Share</div><span class="ghost">${icon(I.more)}</span></div></div>
 <div class="main"><div class="side">
-<div class="brand"><b></b>Lumen</div><div class="search">Search notes</div>
-<div class="sec">Folders</div>
-<div class="item"><span class="fi"></span>Inbox<span class="n">12</span></div>
-<div class="item on"><span class="fi"></span>Launch<span class="n">8</span></div>
-<div class="item"><span class="fi"></span>Product<span class="n">24</span></div>
-<div class="item"><span class="fi"></span>Research<span class="n">9</span></div>
-<div class="item"><span class="fi"></span>Journal<span class="n">31</span></div>
-<div class="item"><span class="fi"></span>Archive<span class="n">57</span></div>
+<div class="ws"><span class="logo"></span><div><div class="n">Lumen</div><div class="s">Acme Inc.</div></div></div>
+<div class="find">${icon(I.search, 16)}Search<kbd>⌘K</kbd></div>
+<div class="nav">${icon(I.inbox, 17)}Inbox<span class="c">3</span></div>
+<div class="nav">${icon(I.star, 17)}Favorites</div>
+<div class="nav">${icon(I.clock, 17)}Recent</div>
+<div class="sec"><span>Folders</span>${icon(I.plus, 14)}</div>
+<div class="nav on">${icon(I.folder, 17)}Launch<span class="c">8</span></div>
+<div class="nav">${icon(I.folder, 17)}Product<span class="c">24</span></div>
+<div class="nav">${icon(I.folder, 17)}Design<span class="c">16</span></div>
+<div class="nav">${icon(I.folder, 17)}Research<span class="c">9</span></div>
+<div class="sec"><span>Tags</span></div>
+<div class="nav"><span class="dot" style="background:#3a2f22"></span>release</div>
+<div class="nav"><span class="dot" style="background:#3a2226"></span>bug</div>
+<div class="me">${face('MO', '#c06fb0')}Maya Ortiz</div>
 </div><div class="doc">
-<h1>Q1 launch plan</h1><div class="meta">Edited just now · Saved on this Mac</div>
-<p>Ship 2.3 on the 26th with offline mode front and center. Beta testers get the build two days early.</p>
+<div class="tools">${icon(I.bold)}${icon(I.italic)}<span class="sep"></span>${icon(I.list)}${icon(I.check)}<span class="sep"></span>${icon(I.image)}${icon(I.link)}<span class="last">Edited 2 min ago</span></div>
+<div class="page">
+<div class="emoji">🚀</div>
+<h1>Q1 launch plan</h1>
+<div class="props">
+<span class="k">Status</span><span><span class="chip" style="background:rgba(224,163,47,.16);color:#f0b94f"><span class="dot" style="background:#f0b94f;margin:0"></span>In progress</span></span>
+<span class="k">Owner</span><span class="who">${face('AP', '#5b8def')}Ada Park</span>
+<span class="k">Due</span><span style="color:#d8d8de">Jan 26, 2027</span>
+<span class="k">Tags</span><span><span class="chip" style="background:rgba(124,108,246,.18);color:#b3a9fb">release</span></span>
+</div>
+<h2>Before launch</h2>
 <div class="todo"><div><span class="box done"></span><s>Draft the release notes</s></div>
 <div><span class="box done"></span><s>Record the offline mode demo</s></div>
-<div><span class="box"></span>Update the pricing page</div>
-<div><span class="box"></span>Email the beta testers</div></div>
-</div></div></div>
-<svg class="mark" width="${SHOT_W}" height="${SHOT_H}" viewBox="0 0 ${SHOT_W} ${SHOT_H}"><path d="M150 96 C 290 88, 318 220, 306 400 C 296 560, 250 612, 140 604 C 30 596, 4 470, 12 300 C 20 140, 60 100, 168 92" fill="none" stroke="#ff3b30" stroke-width="7" stroke-linecap="round"/></svg>
+<div><span class="box"></span>Update the pricing page</div></div>
+<div class="callout">💡<span>Beta testers get the build two days early. Collect their feedback in <b style="color:#e8e6ff">#launch</b>.</span></div>
+</div></div></div></div>
+<svg class="mark" width="${SHOT_W}" height="${SHOT_H}" viewBox="0 0 ${SHOT_W} ${SHOT_H}"><path d="M140 86 C 280 76, 300 230, 292 420 C 284 600, 240 664, 132 656 C 24 648, 2 500, 10 320 C 18 150, 56 92, 160 82" fill="none" stroke="#ff3b30" stroke-width="7" stroke-linecap="round"/></svg>
 </body></html>`
-const shot = { data: `data:image/png;base64,${readFileSync(shoot(shotHtml, 'shot', SHOT_W, SHOT_H, 1)).toString('base64')}`, width: SHOT_W, height: SHOT_H }
+const shot = { data: `data:image/png;base64,${readFileSync(shoot(shotHtml, 'shot', SHOT_W, SHOT_H, 2)).toString('base64')}`, width: SHOT_W, height: SHOT_H }
 
 // ---------------------------------------------------------------------------
-// The X search that finished: a user's screenshot of your product's bug
+// The X search that finished: bug reports about your product, led by a user's screenshot
 
 const NOW = Date.parse('2026-11-28T18:00:00Z')
 const { posts } = resultsOf({
@@ -160,7 +213,7 @@ const { posts } = resultsOf({
     {
       id: '1900000000000000301',
       url: 'https://x.com/mayaortiz_dev/status/1900000000000000301',
-      text: 'Is it just me or is the @lumenapp sidebar unreadable in dark mode since 2.3? Folder names are basically invisible 🫠',
+      text: 'Bug in @lumenapp 2.3: switch to dark mode and the sidebar’s folder names basically disappear 🫠 Anyone else?',
       createdAt: '2026-11-27T16:04:00Z',
       author: { name: 'Maya Ortiz', username: 'mayaortiz_dev', verified: 'blue' },
       metrics: { replies: 37, reposts: 22, likes: 412, quotes: 4, bookmarks: 9, views: 18934 },
@@ -269,17 +322,17 @@ body{width:${W}px;height:${H}px;background:var(--stage);font-family:var(--sans);
   <div class="more">
     <div class="cap">Grok Bot tasks</div>
     <div class="card tasks">
-      ${row(img(xLogo(18), 18, 18, 'style="margin:3px"'), 'Posts showing Lumen’s dark mode broken', 'Found 6 posts; all show the sidebar unreadable', '1m 19s')}
+      ${row(img(xLogo(18), 18, 18, 'style="margin:3px"'), 'Bug reports about Lumen this week', 'Found 9 posts; 6 show the dark-mode sidebar', '1m 19s')}
       ${row(img(faceSvg(24, 'r1', 3.4), 24, 24), 'Feature requests for Lumen this month', img(status.source, status.width, status.height), '0:42')}
       ${row(img(faceStill(24, 'r3'), 24, 24), 'Second opinion on the 2.4 roadmap', 'Good plan; fix dark mode before new features', '2m 04s')}
     </div>
   </div>
 </div>
 <div class="card chat">
-  <div class="ask"><div>Ask Grok for posts showing Lumen’s dark mode looking broken</div></div>
-  <div class="tool">${img(xLogo(18), 18, 18)}<span class="who">Grok Bot</span><span class="sep">·</span><span class="t">Posts showing Lumen’s dark mode broken</span><span class="took">1m 19s</span></div>
+  <div class="ask"><div>Ask Grok for bug reports about Lumen on X this week</div></div>
+  <div class="tool">${img(xLogo(18), 18, 18)}<span class="who">Grok Bot</span><span class="sep">·</span><span class="t">Bug reports about Lumen this week</span><span class="took">1m 19s</span></div>
   <div class="post">${img(first.source, first.width, first.height)}</div>
-  <div class="reply">Grok found 6 posts, and every screenshot shows the same bug: in dark mode the sidebar keeps its light-theme text. Want me to fix it in <code>Sidebar.tsx</code>?</div>
+  <div class="reply">Grok found 9 bug reports this week. Six are this one: in dark mode the sidebar keeps its light-theme text. Want me to fix it in <code>Sidebar.tsx</code>?</div>
 </div>
 </body></html>`
 
