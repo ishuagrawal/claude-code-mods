@@ -1,6 +1,6 @@
 {
   "name": "grok-bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Hand your Grok Bot any task from Claude Code, and see the posts and accounts it finds on X as real X cards.",
   "types": "./types/index.d.ts",
   "license": "MIT",
