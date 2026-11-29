@@ -98,6 +98,9 @@ export type GrokTunnel = { state: 'off' | 'starting' | 'ready' | 'failed'; detai
 /** What the pane shows: the list, or one job with its sections opened. */
 export type GrokView = { jobId: string | null; expanded: string[] }
 
+/** Which page of an open job's posts the pane shows. */
+export type GrokPage = { jobId: string | null; page: number }
+
 declare module 'claude-code' {
   interface PluginState {
     'grok-bot': {
@@ -108,6 +111,7 @@ declare module 'claude-code' {
       view: Shaped<GrokView>
       /** Posts shown whole rather than as short previews, as `jobId:postKey`. */
       opened: Shaped<string[]>
+      page: Shaped<GrokPage>
       tunnel: Shaped<GrokTunnel>
       /** Counts seconds while a job works, so its clock runs. */
       second: number

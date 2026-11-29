@@ -3,7 +3,7 @@ import type { Elements, EngineInterface, Register, RenderElement, Timer } from '
 
 import type { GrokJob, GrokPicture, GrokPost, GrokTunnel, GrokUser } from '../types'
 import type { Kit, Pictures, PostOptions } from './cards'
-import { Post, Profile, Timeline, isXUrl, kitOf, picturesWanted } from './cards'
+import { AVATAR_CAP, Post, Profile, Timeline, isXUrl, kitOf, mediaCap, picturesWanted } from './cards'
 import { faceSvg } from './face'
 import { isLongPost } from './embed'
 import { faceStill, grokBotIcon, xLogo } from './glyphs'
@@ -35,6 +35,7 @@ const orderAtom = atom({ plugin: 'grok-bot', key: 'order' } as const, [], { shap
 const viewAtom = atom({ plugin: 'grok-bot', key: 'view' } as const, { jobId: null, expanded: [] }, { shape: 'view-1' })
 // Posts open in full ("Show more"), by postKey; every other long post is a short preview.
 const openedAtom = atom({ plugin: 'grok-bot', key: 'opened' } as const, [], { shape: 'opened-1' })
+const pageAtom = atom({ plugin: 'grok-bot', key: 'page' } as const, { jobId: null, page: 0 }, { shape: 'page-1' })
 const tunnelAtom = atom({ plugin: 'grok-bot', key: 'tunnel' } as const, { state: 'off', detail: null }, { shape: 'tunnel-1' })
 // Counts seconds while a job works, so its clock runs. Only what shows a running time reads it.
 const tickAtom = atom({ plugin: 'grok-bot', key: 'second' } as const, 0)
@@ -880,6 +881,12 @@ async function Detail($: EngineInterface, k: Kit, job: GrokJob, expanded: readon
         }
   const isAnswerOpen = expanded.includes('answer') || (job.posts.length === 0 && job.users.length === 0)
   const isTaskOpen = expanded.includes('task')
+  const pages = pagesOf(job.posts)
+  const pageState = await read($, pageAtom)
+  const page = pageState.jobId === job.id ? Math.min(Math.max(0, pageState.page), pages.length - 1) : 0
+  const [start, end] = pages[page] ?? [0, job.posts.length]
+  const folds = foldsOf($, job, opened, width)
+  const goTo = (next: number) => void update($, pageAtom, () => ({ jobId: job.id, page: next }))
 
   return (
     <Box flexDirection="column" rowGap="lg">
@@ -898,7 +905,32 @@ async function Detail($: EngineInterface, k: Kit, job: GrokJob, expanded: readon
       {job.posts.length === 0 ? null : (
         <Box flexDirection="column" rowGap="md">
           {Section(k, 'posts-head', job.posts.length === 1 ? 'Post' : `Posts · ${job.posts.length}`, foldAll)}
-          {Timeline(k, 'posts', job.posts, pictures, now, foldsOf($, job, opened, width))}
+          {Timeline(k, 'posts', job.posts.slice(start, end), pictures, now, (post, i) => folds(post, start + i))}
+          {pages.length < 2 ? null : (
+            <Box key="pager" flexDirection="row" alignItems="center" justifyContent="space-between">
+              {page === 0 ? (
+                <Text size="footnote" dimColor>
+                  ‹ Previous
+                </Text>
+              ) : (
+                <Button key="page-back" plain onPress={() => goTo(page - 1)}>
+                  <Text size="footnote">‹ Previous</Text>
+                </Button>
+              )}
+              <Text size="footnote" dimColor tabular>
+                {end - start === 1 ? `Post ${start + 1} of ${job.posts.length}` : `Posts ${start + 1}–${end} of ${job.posts.length}`}
+              </Text>
+              {page === pages.length - 1 ? (
+                <Text size="footnote" dimColor>
+                  Next ›
+                </Text>
+              ) : (
+                <Button key="page-next" plain onPress={() => goTo(page + 1)}>
+                  <Text size="footnote">Next ›</Text>
+                </Button>
+              )}
+            </Box>
+          )}
         </Box>
       )}
       {job.output === null || job.output.trim() === '' ? null : (
@@ -917,6 +949,43 @@ async function Detail($: EngineInterface, k: Kit, job: GrokJob, expanded: readon
       </Box>
     </Box>
   )
+}
+
+/**
+ * The most a page of posts may weigh, in characters. Each post is one picture of
+ * up to 131,072 characters, and the desktop app drops a whole pane drawing of about
+ * 490,000 (eight posts with photos), drawing nothing in its place; three posts with
+ * photos open fine. So a long list shows a page at a time.
+ */
+const PAGE_BUDGET = 300_000
+/** A post's drawing, before its pictures: markup, styles and X's icons. */
+const POST_WEIGHT = 20_000
+
+/** The most a post can weigh, from its pictures' budgets: known before they arrive, so pages never shift. */
+function postWeight(post: GrokPost): number {
+  const cap = mediaCap(post)
+  const media = post.media.length + (post.quoted?.media.length ?? 0) + (post.linkPreview?.imageUrl ? 1 : 0)
+
+  return POST_WEIGHT + AVATAR_CAP * (post.quoted === null ? 1 : 2) + media * cap
+}
+
+/** The posts split into pages under PAGE_BUDGET, as [start, end) pairs; at least one post a page. */
+export function pagesOf(posts: readonly GrokPost[]): [number, number][] {
+  const pages: [number, number][] = []
+  let start = 0
+  let weight = 0
+  posts.forEach((post, i) => {
+    const w = postWeight(post)
+    if (i > start && weight + w > PAGE_BUDGET) {
+      pages.push([start, i])
+      start = i
+      weight = 0
+    }
+    weight += w
+  })
+  if (posts.length > 0) pages.push([start, posts.length])
+
+  return pages
 }
 
 function Overview($: EngineInterface, k: Kit, jobs: GrokJob[], tunnel: GrokTunnel, now: number): RenderElement {
