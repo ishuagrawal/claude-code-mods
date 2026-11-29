@@ -4,11 +4,15 @@
 // posts and tasks are made up; tools/banner/avatar.jpg is a generated photo
 // of no one real.
 //
-//   node tools/banner/build.mjs [--fonts <dir>] [--chrome <path>] [--html-only]
+//   node tools/banner/build.mjs [--fonts <dir>] [--app <Grok Bot.app>] [--chrome <path>] [--html-only]
 //
 // --fonts names a folder holding the Anthropic Sans and Serif variable fonts
 // (AnthropicSans-Romans-Variable-*.ttf, AnthropicSerif-Romans-Variable-*.ttf),
 // the type of Claude's own apps; without it the banner uses the system's.
+//
+// The name "Grok Bot" is set in the Grok Bot app's own typeface, X VF (xAI's,
+// © SpaceXAI), read from the installed app's app.asar each time (--app, else
+// /Applications/Grok Bot.app). The font is never copied into this repository.
 // Chrome (or Chromium) draws the product's release image, then the page at
 // twice its size into banner.png.
 
@@ -49,6 +53,18 @@ const option = name => {
   return at < 0 ? null : (args[at + 1] ?? null)
 }
 const fontsDir = option('--fonts')
+const appPath = option('--app') ?? '/Applications/Grok Bot.app'
+
+/** A file inside an Electron app.asar: a JSON index after a small header, then the files' bytes. */
+function fromAsar(asar, path) {
+  const bytes = readFileSync(asar)
+  const headerSize = bytes.readUInt32LE(4)
+  const jsonSize = bytes.readUInt32LE(12)
+  let entry = JSON.parse(bytes.subarray(16, 16 + jsonSize).toString('utf8'))
+  for (const part of path.split('/')) entry = entry.files[part]
+
+  return bytes.subarray(8 + headerSize + Number(entry.offset), 8 + headerSize + Number(entry.offset) + entry.size)
+}
 
 const chrome =
   option('--chrome') ??
@@ -186,7 +202,22 @@ const first = embedSvg({
 const img = (source, w, h, extra = '') => `<img src="${svgData(source)}" width="${w}" height="${h}" alt="" ${extra}/>`
 const esc = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
+// The Grok Bot app's own face, for its name: the one @font-face its CSS names XVF.
+const grokFontUrl = (() => {
+  const asar = join(appPath, 'Contents', 'Resources', 'app.asar')
+  if (!existsSync(asar)) return null
+  const index = JSON.parse(readFileSync(asar).subarray(16, 16 + readFileSync(asar).readUInt32LE(12)).toString('utf8'))
+  const name = Object.keys(index.files.dist.files.renderer.files.assets.files).find(one => /^X-VF-.*\.woff2$/.test(one))
+  if (name === undefined) return null
+  const out = join(work, 'X-VF.woff2')
+  writeFileSync(out, fromAsar(asar, `dist/renderer/assets/${name}`))
+
+  return pathToFileURL(out).href
+})()
+if (grokFontUrl === null) console.warn(`No Grok Bot app at ${appPath}: the name falls back to the system font.`)
+
 const fontFaces =
+  (grokFontUrl === null ? '' : `@font-face{font-family:"XVF";src:url("${grokFontUrl}") format("woff2");font-weight:200 800}`) +
   fontsDir === null
     ? ''
     : readdirSync(fontsDir)
@@ -218,7 +249,7 @@ ${fontFaces}
 *{box-sizing:border-box;margin:0}
 body{width:${W}px;height:${H}px;background:var(--stage);font-family:var(--sans);color:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden;position:relative}
 .side{position:absolute;left:64px;top:0;bottom:0;width:${W - 64 - 48 - CHAT_W - 64}px;display:flex;flex-direction:column;justify-content:center}
-.name{display:flex;align-items:center;gap:14px;font-family:var(--serif);font-size:54px;letter-spacing:-.8px;line-height:1}
+.name{display:flex;align-items:center;gap:16px;font-family:"XVF",-apple-system,sans-serif;font-weight:600;font-size:52px;letter-spacing:-1.2px;line-height:1}
 .icon{border-radius:22.5%;box-shadow:0 0 0 1px rgba(31,30,29,.14),0 3px 10px rgba(40,32,20,.10)}
 .line{margin-top:18px;font-size:19px;line-height:1.45;color:var(--muted)}
 .more{margin-top:34px}

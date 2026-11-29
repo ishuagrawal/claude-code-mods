@@ -132,7 +132,7 @@ On your computer it runs Node (the helper), `cloudflared` (the tunnel) and `curl
 | `hooks/press.ts`, `hooks/tap.ts` | Transparent blocks that turn a drawn card or word into a click |
 | `helper/callback-listener.mjs` | The callback listener and its tunnel |
 | `tools/face/` | Rebuilds the working face from the Grok Bot app |
-| `tools/banner/` | Rebuilds `banner.png`, this README's preview, from the mod's own drawings (`node tools/banner/build.mjs`) |
+| `tools/banner/` | Rebuilds `banner.png`, this README's preview, from the mod's own drawings (`node tools/banner/build.mjs`). Its name is set in the Grok Bot app's typeface, X VF, read from the installed app each time and never copied here |
 | `tests/grok-bot.test.tsx` | Tests, with a made-up account and posts (`claude plugin test plugins/grok-bot`) |
 | `tests/host.test.ts` | Tests of each system's commands, the picture fallbacks and the Arial embed |
 
