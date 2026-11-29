@@ -8,15 +8,16 @@ import { faceSvg } from './face'
 import { isLongPost } from './embed'
 import { faceStill, grokBotIcon, xLogo } from './glyphs'
 import { shimmerSvg } from './shimmer'
-import { bearerOf, botsOf, envelopeOf, MAX_PAYLOAD_BYTES, mentionsX, parseCallback, pickBot, resultsOf } from './protocol'
+import { bearerOf, botsOf, envelopeOf, MAX_PAYLOAD_BYTES, mentionsX, parseCallback, pickBot, resultsOf, ROUTINE_REQUEST, webhookUrlOf, withWebhook } from './protocol'
 import { ARIAL_FACE, SF_FACE, useFace } from './font'
 import type { Host, Tools } from './host'
-import { bytesOf, download, findTools, hostOf, imageSize, installHint, isAlive, launchHelper, openUrl, pause, platformOf, removeFile, resize, smallerCopies, utcOffset } from './host'
+import { bytesOf, clearClipboard, download, findTools, hostOf, imageSize, installHint, isAlive, launchHelper, makePrivate, openUrl, pause, platformOf, readClipboard, removeFile, resize, smallerCopies, utcOffset } from './host'
 import type { BotDefinition } from './protocol'
 
 const PANE = 'grok-bot'
 const TITLE = 'Grok Bot'
 const TOOL = 'mcp__grok-bot__grok'
+const SETUP_TOOL = 'mcp__grok-bot__grok_setup'
 /** How long a job waits for Grok's reply before it's called lost. */
 const WAIT_MS = 30 * 60 * 1000
 
@@ -170,10 +171,83 @@ async function loadBots($: EngineInterface): Promise<BotDefinition[]> {
   return [{ id: 'primary', name, webhookUrl: url, webhookSecret: secret, isPrimary: true, enabled: true }]
 }
 
-const NO_BOT =
-  'No Grok Bot is set up. Add one to ~/.config/grok-bot/bots.json: ' +
-  '{ "bots": [{ "name": "Grok Bot", "webhookUrl": "https://…", "webhookSecret": "<the webhook key>" }] }, ' +
-  'or set GROK_BOT_WEBHOOK_URL and GROK_BOT_WEBHOOK_SECRET.'
+const NO_BOT = 'No Grok Bot is set up yet. Call grok_setup with step "check": it says what to install and how to connect a Grok Bot.'
+
+// ---------------------------------------------------------------------------
+// Setup: the tools this mod runs, then the Grok Bot routine's webhook URL and key
+
+const SETUP_DESCRIPTION = [
+  "Sets up the Grok Bot mod, step by step. Use it when the user asks to set up or connect Grok Bot, or when the grok tool says no Grok Bot is set up.",
+  '`check` reports what is ready (Node.js and cloudflared, which receive Grok\'s replies, and the webhook URL and key) and says what to do next, with the install command for this system and the exact message to send in Grok Bot\'s chat to create the routine.',
+  "`save_url` and `save_key` save the routine's Webhook URL or Webhook key from the clipboard: first click Copy next to it in the routine in Grok Bot (or have the user do it), then call this. The key is saved to a file only the user can read, cleared from the clipboard, and never shown.",
+  'Ask the user before installing anything. When check says setup is done, test it with the grok tool.',
+].join('\n\n')
+
+const SETUP_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['step'],
+  properties: { step: { type: 'string', enum: ['check', 'save_url', 'save_key'], description: 'check, then save_url and save_key after copying each in Grok Bot.' } },
+}
+
+/** Where the bots live: GROK_BOT_CONFIG_PATH, else ~/.config/grok-bot/bots.json. */
+async function botsPath($: EngineInterface): Promise<string> {
+  return (await $.env.get('GROK_BOT_CONFIG_PATH'))?.trim() || `${session.home}/.config/grok-bot/bots.json`
+}
+
+async function setupStep($: EngineInterface, step: unknown): Promise<string> {
+  const path = await botsPath($)
+  if (step === 'save_url' || step === 'save_key') {
+    const copied = await readClipboard($, session.host)
+    if (copied === null) return "Couldn't read the clipboard on this computer. Ask the user to copy it again, or to paste it into " + path + ' themselves.'
+    const bots = await readText($, path)
+    if (step === 'save_url') {
+      const url = webhookUrlOf(copied)
+      if (url === null) return "The clipboard doesn't hold an https address. In Grok Bot, open the routine and click Copy next to Webhook URL, then call this again."
+      await $.fs.write(path, withWebhook(bots, 'webhookUrl', url))
+      await makePrivate($, session.host, path, path.replace(/[\\/][^\\/]*$/, ''))
+
+      return `Saved the webhook URL (${new URL(url).host}) to ${path}. Next: click Copy next to Webhook key in the same routine, then call grok_setup with step "save_key".`
+    }
+    const key = webhookUrlOf(copied) === null ? bearerOf(copied) : null
+    if (key === null) return "The clipboard doesn't hold a webhook key. In Grok Bot, click Copy next to Webhook key (not the URL), then call this again."
+    await $.fs.write(path, withWebhook(bots, 'webhookSecret', key))
+    await makePrivate($, session.host, path, path.replace(/[\\/][^\\/]*$/, ''))
+    await clearClipboard($, session.host)
+
+    return `Saved the webhook key (${key.length} characters) to ${path}, readable only by this user, and cleared it from the clipboard. Call grok_setup with step "check" to confirm everything is ready.`
+  }
+
+  session.tools = null
+  const tools = await toolsOf($)
+  const bot = (await loadBots($)).find(one => one.enabled && one.isPrimary) ?? (await loadBots($))[0]
+  const hasUrl = bot !== undefined && webhookUrlOf(bot.webhookUrl) !== null
+  const hasKey = bot !== undefined && bearerOf(bot.webhookSecret) !== null
+  const lines = [
+    `Node.js: ${tools.node !== '' ? `found (${tools.node})` : `missing. Install it with ${installHint(session.host, 'node')}.`}`,
+    `cloudflared: ${tools.cloudflared !== '' ? `found (${tools.cloudflared})` : `missing. Install it with ${installHint(session.host, 'cloudflared')}.`}`,
+    `Webhook URL: ${hasUrl ? `saved (${new URL(bot.webhookUrl).host})` : 'not saved yet'}`,
+    `Webhook key: ${hasKey ? 'saved' : 'not saved yet'}`,
+    `Config: ${path}`,
+  ]
+  const next =
+    tools.node === '' || tools.cloudflared === ''
+      ? 'Next: install what is missing (ask the user first), then call check again.'
+      : !hasUrl || !hasKey
+        ? [
+            'Next, in the Grok Bot app:',
+            "1. Open the chat of the Bot Claude should use, and send this message, exactly:",
+            '',
+            ROUTINE_REQUEST,
+            '',
+            "2. When Grok Bot has made the routine, open it: click the Bot's name at the top of the chat, then the routine under Routines.",
+            `3. ${hasUrl ? 'Webhook URL is saved.' : 'Click Copy next to Webhook URL, then call grok_setup with step "save_url".'}`,
+            `4. ${hasKey ? 'Webhook key is saved.' : 'Click Copy next to Webhook key, then call grok_setup with step "save_key".'}`,
+          ].join('\n')
+        : 'Setup is done. Test it: call grok with onX false and the task "Reply with exactly: Grok Bot is connected."'
+
+  return `${lines.join('\n')}\n\n${next}`
+}
 
 async function startJob($: EngineInterface, input: Record<string, unknown>, toolUseId: string | null): Promise<{ job: GrokJob } | { error: string }> {
   const task = textOf(input.task)
@@ -1070,6 +1144,7 @@ const BAND_LINE = 17
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.tool.register({ name: 'grok', description: TOOL_DESCRIPTION, inputSchema: TOOL_SCHEMA, isDeferred: false })
+    await $.tool.register({ name: 'grok_setup', description: SETUP_DESCRIPTION, inputSchema: SETUP_SCHEMA, isDeferred: false })
     await $.command.register({ name: 'grok-bot', description: 'Open the Grok Bot pane: every task handed to Grok Bot and what came back' })
     const started = await next(e)
 
@@ -1100,6 +1175,10 @@ export const register: Register = on => {
 
     return { text: 'Opened the Grok Bot pane.' }
   })
+
+  on('tool.call', { tool: SETUP_TOOL }, async ($, e) => ({ result: await setupStep($, (e as unknown as { step?: unknown }).step) })).catch(($, e, next) => ({
+    result: `Grok Bot setup failed: ${messageOf(next.error)}`,
+  }))
 
   on('tool.call', { tool: TOOL }, async ($, e) => {
     const started = await startJob($, e as unknown as Record<string, unknown>, e.tool_use_id)

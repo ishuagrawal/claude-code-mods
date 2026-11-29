@@ -66,6 +66,53 @@ export function pickBot(bots: readonly BotDefinition[], selector: string | null)
   return primary ?? 'No Grok Bot is set up.'
 }
 
+/**
+ * What to send in Grok Bot's chat to create the routine this mod calls: Grok Bot
+ * sets routines up when asked, and a webhook routine shows its URL and key.
+ */
+export const ROUTINE_REQUEST =
+  'Set up a routine called "Claude Code tasks" that runs when a webhook fires. ' +
+  'Each request is a task from Claude Code, as JSON (protocol grok-bot/v1): do what its `task` field asks, using `context` when it has one. ' +
+  'When you finish, POST your result as JSON to the `callback.url` in the request, shaped like its `callback.expectedBody`: ' +
+  'status "completed" with summary, output and data, or status "failed" with error. ' +
+  'While you work, you may POST {"status":"progress","summary":"..."} to the same URL.'
+
+/** The webhook URL in what was copied: one https address, nothing else. */
+export function webhookUrlOf(text: string): string | null {
+  const url = text.trim()
+  if (/\s/.test(url)) return null
+  try {
+    return new URL(url).protocol === 'https:' ? url : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * bots.json with the primary bot's webhook URL or key set: the bot marked primary,
+ * else the first, else a new one named "Grok Bot". Other bots and fields are kept.
+ */
+export function withWebhook(text: string | null, field: 'webhookUrl' | 'webhookSecret', value: string): string {
+  let parsed: unknown = null
+  try {
+    parsed = text === null ? null : JSON.parse(text)
+  } catch {
+    parsed = null
+  }
+  const root: Record<string, unknown> = isRecord(parsed) ? { ...parsed } : {}
+  const bots: Record<string, unknown>[] = Array.isArray(root.bots) ? root.bots.filter(isRecord).map(one => ({ ...one })) : []
+  let at = bots.findIndex(one => one.isPrimary === true)
+  if (at < 0) at = bots.length > 0 ? 0 : -1
+  if (at < 0) {
+    bots.push({ id: 'primary', name: 'Grok Bot', isPrimary: true, enabled: true })
+    at = 0
+  }
+  bots[at] = { ...bots[at], [field]: value }
+  root.bots = bots
+
+  return `${JSON.stringify(root, null, 2)}\n`
+}
+
 /** A Bearer key as people paste it: raw, `Bearer <key>` or `Authorization: Bearer <key>`. */
 export function bearerOf(secret: string): string | null {
   let key = secret.trim().replace(/^authorization\s*:\s*/i, '').replace(/^bearer(?:\s+|$)/i, '').trim()

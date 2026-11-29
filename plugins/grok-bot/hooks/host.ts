@@ -158,6 +158,44 @@ export async function launchHelper($: EngineInterface, host: Host, tools: Tools,
 }
 
 // ---------------------------------------------------------------------------
+// The clipboard and private files
+
+/** What's on the clipboard of this computer, as text; null where nothing could read it. */
+export async function readClipboard($: EngineInterface, host: Host): Promise<string | null> {
+  const argv =
+    host.platform === 'macos'
+      ? ['/usr/bin/pbpaste']
+      : host.platform === 'windows'
+        ? [powershell(host), '-NoProfile', '-NonInteractive', '-Command', 'Get-Clipboard -Raw']
+        : host.platform === 'wsl'
+          ? ['/bin/sh', '-c', 'powershell.exe -NoProfile -NonInteractive -Command "Get-Clipboard -Raw"']
+          : ['/bin/sh', '-c', 'wl-paste --no-newline 2>/dev/null || xclip -selection clipboard -o 2>/dev/null || xsel --clipboard --output']
+  const got = await run($, argv, 10000).catch(() => null)
+
+  return got === null || got.exitCode !== 0 ? null : got.stdout.replace(/\r\n/g, '\n')
+}
+
+/** Empties the clipboard, so a key saved from it doesn't linger there. */
+export async function clearClipboard($: EngineInterface, host: Host): Promise<void> {
+  const argv =
+    host.platform === 'macos'
+      ? ['/bin/sh', '-c', 'printf "" | /usr/bin/pbcopy']
+      : host.platform === 'windows'
+        ? [powershell(host), '-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -Value " "']
+        : host.platform === 'wsl'
+          ? ['/bin/sh', '-c', 'printf " " | clip.exe']
+          : ['/bin/sh', '-c', 'printf "" | wl-copy 2>/dev/null || printf "" | xclip -selection clipboard 2>/dev/null || printf "" | xsel --clipboard --input']
+  await run($, argv, 10000).catch(() => undefined)
+}
+
+/** Makes a file readable by its owner alone (macOS, Linux); a Windows profile folder already is. */
+export async function makePrivate($: EngineInterface, host: Host, file: string, folder: string): Promise<void> {
+  if (host.platform === 'windows') return
+  await run($, ['/bin/chmod', '700', folder], 5000).catch(() => undefined)
+  await run($, ['/bin/chmod', '600', file], 5000).catch(() => undefined)
+}
+
+// ---------------------------------------------------------------------------
 // The browser and the clock
 
 /** Opens an https address in the default browser. */

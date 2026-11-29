@@ -4,31 +4,56 @@
 
 Hand your Grok Bot any task from Claude Code, and see what it finds on X the way X shows it. Ask in plain words, like "find the most-liked posts about a product launch" or "what are the metrics on my latest post", or ask Grok by name for anything else ("ask grok what it makes of this plan"), and Claude hands the task to Grok. While Grok works, its face works under Claude's call. When Grok answers, the posts it found appear there as X cards with every count, and Claude gets Grok's full answer to keep going: "which of those got the most views?"
 
-## Install
+## Install and set up
+
+You need the **Grok Bot app**, signed in, and a Bot in it. The steps below connect that Bot to Claude Code through a webhook routine. Any agent can follow them: everything Claude does here, it does with the mod's `grok_setup` tool.
+
+**1. Install the mod**, then reload:
 
 ```
 /plugin install grok-bot --marketplace ishuagrawal/claude-code-mods
 ```
 
-Other ways to install are in the [repository README](../../README.md#install). Grok Bot runs on macOS, Windows and Linux (WSL included), and needs three things on the computer Claude Code runs on:
+```
+/reload-plugins
+```
 
-- **A Grok Bot.** Add it to `~/.config/grok-bot/bots.json`:
+Other ways to install are in the [repository README](../../README.md#install).
 
-  ```json
-  { "bots": [{ "name": "Grok Bot", "webhookUrl": "https://…", "webhookSecret": "<the bot's webhook key>" }] }
-  ```
+**2. Ask Claude to "set up Grok Bot".** Claude runs `grok_setup` (`check`), which looks for the two programs the mod needs on this computer and shows the command for anything missing. It asks you before installing.
 
-  The first bot is the one Claude uses unless you name another (`"isPrimary": true` picks a different one; `"enabled": false` leaves one out). Without the file, the mod reads `GROK_BOT_WEBHOOK_URL`, `GROK_BOT_WEBHOOK_SECRET` and, optionally, `GROK_BOT_NAME`. `GROK_BOT_CONFIG_PATH` points it at another file.
-- **cloudflared**, Cloudflare's tunnel tool. See [How Grok answers](#how-grok-answers) for why.
-- **Node**, which runs the small helper that receives Grok's replies.
-
-| | cloudflared | Node |
+| | Node (runs the helper that receives Grok's replies) | cloudflared (gives the helper a temporary public address; see [How Grok answers](#how-grok-answers)) |
 | --- | --- | --- |
-| macOS | `brew install cloudflared` | `brew install node` |
-| Windows | `winget install --id Cloudflare.cloudflared` | `winget install --id OpenJS.NodeJS.LTS` |
-| Linux, WSL | your package manager, or [Cloudflare's own packages](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) | your package manager |
+| macOS | `brew install node` | `brew install cloudflared` |
+| Windows | `winget install --id OpenJS.NodeJS.LTS` | `winget install --id Cloudflare.cloudflared` |
+| Linux, WSL | your package manager (`apt install nodejs`, `dnf install nodejs`, …) | your package manager, or [Cloudflare's own packages](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) |
 
-On Linux, `curl` fetches pictures (most systems have it), and with ImageMagick (`magick` or `convert`) they come out sharper; without it the mod uses the smaller copies X's own image servers keep. macOS and Windows need nothing more: their own tools do it.
+On Linux, `curl` fetches pictures (most systems have it), and with ImageMagick (`magick` or `convert`) they come out sharper. macOS and Windows need nothing more.
+
+**3. Create the routine in Grok Bot.** In the Grok Bot app, open the chat of the Bot Claude should use and send this message, exactly (`check` shows it too):
+
+> Set up a routine called "Claude Code tasks" that runs when a webhook fires. Each request is a task from Claude Code, as JSON (protocol grok-bot/v1): do what its `task` field asks, using `context` when it has one. When you finish, POST your result as JSON to the `callback.url` in the request, shaped like its `callback.expectedBody`: status "completed" with summary, output and data, or status "failed" with error. While you work, you may POST {"status":"progress","summary":"..."} to the same URL.
+
+Grok Bot sets up a routine named "Claude Code tasks" that runs whenever its webhook is called.
+
+**4. Save the routine's webhook URL and key.** In Grok Bot, open the routine: click the Bot's name at the top of the chat, then "Claude Code tasks" under **Routines**. Then:
+
+1. Click **Copy** next to **Webhook URL**, and tell Claude it's copied. Claude runs `grok_setup` (`save_url`), which saves it from the clipboard.
+2. Click **Copy** next to **Webhook key**, and tell Claude. Claude runs `grok_setup` (`save_key`), which saves it from the clipboard and clears the clipboard. The key never appears in the chat, and nobody types it.
+
+Both go to `~/.config/grok-bot/bots.json`, readable only by you.
+
+**5. Test it.** Ask Claude "ask grok to reply with OK". Grok's answer comes back under Claude's call within a few minutes.
+
+### Setting it up by hand
+
+`bots.json` holds one or more Bots; the first is the one Claude uses unless you name another (`"isPrimary": true` picks a different one; `"enabled": false` leaves one out):
+
+```json
+{ "bots": [{ "name": "Grok Bot", "webhookUrl": "https://…", "webhookSecret": "<the routine's webhook key>" }] }
+```
+
+Without the file, the mod reads `GROK_BOT_WEBHOOK_URL`, `GROK_BOT_WEBHOOK_SECRET` and, optionally, `GROK_BOT_NAME`. `GROK_BOT_CONFIG_PATH` points it at another file.
 
 ## Use
 
