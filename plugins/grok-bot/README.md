@@ -1,3 +1,5 @@
+![Grok Bot: a launch post found on X, drawn as X draws it, beside the pane's tasks](banner.png)
+
 # Grok Bot
 
 Hand your Grok Bot any task from Claude Code, and see what it finds on X the way X shows it. Ask in plain words, like "find the most-liked posts about a product launch" or "what are the metrics on my latest post", or ask Grok by name for anything else ("ask grok what it makes of this plan"), and Claude hands the task to Grok. While Grok works, its face works under Claude's call. When Grok answers, the posts it found appear there as X cards with every count, and Claude gets Grok's full answer to keep going: "which of those got the most views?"
@@ -130,6 +132,7 @@ On your computer it runs Node (the helper), `cloudflared` (the tunnel) and `curl
 | `hooks/press.ts`, `hooks/tap.ts` | Transparent blocks that turn a drawn card or word into a click |
 | `helper/callback-listener.mjs` | The callback listener and its tunnel |
 | `tools/face/` | Rebuilds the working face from the Grok Bot app |
+| `tools/banner/` | Rebuilds `banner.png`, this README's preview, from the mod's own drawings (`node tools/banner/build.mjs`) |
 | `tests/grok-bot.test.tsx` | Tests, with a made-up account and posts (`claude plugin test plugins/grok-bot`) |
 | `tests/host.test.ts` | Tests of each system's commands, the picture fallbacks and the Arial embed |
 
