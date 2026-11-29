@@ -1,7 +1,8 @@
 // Builds banner.png, the mod's preview in its README and the catalog, from the
 // mod's own drawings: its X embeds (hooks/embed.ts), its faces, its X logo and
-// the Grok Bot icon (hooks/glyphs.ts, hooks/face.ts). The project, people,
-// posts and tasks are made up.
+// the Grok Bot icon (hooks/glyphs.ts, hooks/face.ts). The product, people,
+// posts and tasks are made up; tools/banner/avatar.jpg is a generated photo
+// of no one real.
 //
 //   node tools/banner/build.mjs [--fonts <dir>] [--chrome <path>] [--html-only]
 //
@@ -12,7 +13,7 @@
 
 import { registerHooks } from 'node:module'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -49,58 +50,82 @@ const option = name => {
 const fontsDir = option('--fonts')
 
 // ---------------------------------------------------------------------------
-// Made-up pictures: a profile picture and a terminal screenshot, drawn here
+// Made-up pictures: a person's profile photo (generated, of no one real), a
+// product's logo, and a screenshot of the product, drawn here
 
 const svgData = svg => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
-const avatarOf = (initials, from, to) => ({
+const jpegData = path => `data:image/jpeg;base64,${readFileSync(path).toString('base64')}`
+const person = { data: jpegData(join(here, 'avatar.jpg')), width: 192, height: 192 }
+const logo = {
   data: svgData(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs>` +
-      `<rect width="96" height="96" fill="url(#g)"/><text x="48" y="61" text-anchor="middle" font-family="-apple-system,Helvetica,sans-serif" font-size="38" font-weight="600" fill="#fff">${initials}</text></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><defs>` +
+      `<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b5bf0"/><stop offset="1" stop-color="#8b3fe0"/></linearGradient></defs>` +
+      `<rect width="96" height="96" fill="url(#g)"/><circle cx="48" cy="48" r="22" fill="none" stroke="#fff" stroke-width="7"/>` +
+      `<circle cx="48" cy="48" r="9" fill="#ffd38a"/></svg>`,
   ),
   width: 96,
   height: 96,
-})
-// What people post about a project they use: a build, before and after.
-const MONO = 'font-family="SF Mono,Menlo,monospace" font-size="30"'
-const terminal = {
+}
+// Lumen's release card: the app's editor with its new offline badge.
+const release = {
   data: svgData(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500">` +
-      `<rect width="1200" height="500" fill="#14161c"/><rect width="1200" height="56" fill="#1f222b"/>` +
-      `<circle cx="36" cy="28" r="9" fill="#ff5f57"/><circle cx="66" cy="28" r="9" fill="#febc2e"/><circle cx="96" cy="28" r="9" fill="#28c840"/>` +
-      `<text x="600" y="37" text-anchor="middle" font-family="-apple-system,Helvetica,sans-serif" font-size="22" fill="#8b909c">~/storefront — zsh</text>` +
-      `<text x="48" y="128" ${MONO} fill="#e6e8ee"><tspan fill="#5fd4c4">$</tspan> npx lumen-sync build</text>` +
-      `<text x="48" y="192" ${MONO} fill="#9aa0ad"><tspan fill="#5fd068">✓</tspan> 1,284 files checked</text>` +
-      `<text x="48" y="246" ${MONO} fill="#9aa0ad"><tspan fill="#5fd068">✓</tspan> incremental cache: 96% reused</text>` +
-      `<text x="48" y="300" ${MONO} fill="#9aa0ad"><tspan fill="#5fd068">✓</tspan> bundle written to dist/</text>` +
-      `<text x="48" y="384" ${MONO} fill="#e6e8ee" font-weight="700">Built in <tspan fill="#5fd068">9.2s</tspan><tspan fill="#6b7180" font-weight="400">   (2.2: 41.3s)</tspan></text>` +
-      `<text x="48" y="446" ${MONO} fill="#e6e8ee"><tspan fill="#5fd4c4">$</tspan> ▍</text></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 50 1200 300"><defs>` +
+      `<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b5bf0"/><stop offset="1" stop-color="#8b3fe0"/></linearGradient></defs>` +
+      `<rect width="1200" height="520" fill="url(#bg)"/>` +
+      `<rect x="120" y="70" width="960" height="450" rx="22" fill="#fbfaf7"/><rect x="120" y="70" width="240" height="450" rx="22" fill="#f0eee6"/><rect x="340" y="70" width="20" height="450" fill="#f0eee6"/>` +
+      `<rect x="150" y="112" width="120" height="14" rx="7" fill="#8b3fe0" fill-opacity=".55"/>` +
+      `<rect x="150" y="150" width="170" height="12" rx="6" fill="#141413" fill-opacity=".18"/><rect x="150" y="180" width="150" height="12" rx="6" fill="#141413" fill-opacity=".18"/>` +
+      `<rect x="150" y="210" width="160" height="12" rx="6" fill="#141413" fill-opacity=".18"/><rect x="150" y="240" width="130" height="12" rx="6" fill="#141413" fill-opacity=".18"/>` +
+      `<text x="400" y="150" font-family="-apple-system,Helvetica,sans-serif" font-size="40" font-weight="700" fill="#141413">Launch checklist</text>` +
+      `<rect x="400" y="190" width="520" height="12" rx="6" fill="#141413" fill-opacity=".14"/><rect x="400" y="220" width="560" height="12" rx="6" fill="#141413" fill-opacity=".14"/>` +
+      `<rect x="400" y="250" width="440" height="12" rx="6" fill="#141413" fill-opacity=".14"/><rect x="400" y="300" width="500" height="12" rx="6" fill="#141413" fill-opacity=".14"/>` +
+      `<rect x="400" y="330" width="380" height="12" rx="6" fill="#141413" fill-opacity=".14"/>` +
+      `<rect x="860" y="104" width="186" height="46" rx="23" fill="#e3f6e8"/><circle cx="888" cy="127" r="8" fill="#2f9e55"/>` +
+      `<text x="906" y="135" font-family="-apple-system,Helvetica,sans-serif" font-size="22" font-weight="600" fill="#1f7a3d">Offline · saved</text></svg>`,
   ),
   width: 1200,
-  height: 500,
+  height: 300,
 }
 
 // ---------------------------------------------------------------------------
-// The X search that finished: what people say about your project's new release
+// The X search that finished: a feature request for your product, quoting its release post
 
 const NOW = Date.parse('2026-11-28T18:00:00Z')
 const { posts } = resultsOf({
   posts: [
     {
       id: '1900000000000000301',
-      url: 'https://x.com/ruicosta/status/1900000000000000301',
-      text: 'lumen-sync 2.3 took our CI builds from 41s to 9s 🤯 The new incremental cache is no joke. Thanks @adapark',
+      url: 'https://x.com/mayaortiz_dev/status/1900000000000000301',
+      text: 'One request for @lumenapp: let me pin a folder so it always syncs first. I’d use it every day 🙏',
       createdAt: '2026-11-27T16:04:00Z',
-      author: { name: 'Rui Costa', username: 'ruicosta', verified: 'blue' },
-      metrics: { replies: 64, reposts: 171, likes: 1288, quotes: 19, bookmarks: 342, views: 58410 },
-      media: [{ type: 'photo', url: 'https://pbs.twimg.com/media/build.jpg', alt: 'A terminal: lumen-sync builds in 9.2 seconds, down from 41.3' }],
+      author: { name: 'Maya Ortiz', username: 'mayaortiz_dev', verified: 'blue' },
+      metrics: { replies: 48, reposts: 96, likes: 1288, quotes: 12, bookmarks: 142, views: 58410 },
+      quoted: {
+        id: '1900000000000000300',
+        url: 'https://x.com/lumenapp/status/1900000000000000300',
+        text: 'Lumen 2.3 is here ✨ Offline mode and a faster editor.',
+        createdAt: '2026-11-26T17:00:00Z',
+        author: { name: 'Lumen', username: 'lumenapp', verified: 'business' },
+        media: [{ type: 'photo', url: 'https://pbs.twimg.com/media/release.jpg', alt: 'The Lumen editor, saved offline' }],
+      },
       isBestMatch: true,
     },
   ],
 })
 const CARD_W = 560
-const embedOf = (post, avatar, media, id) =>
-  embedSvg({ post, width: CARD_W, avatar, media, quotedAvatar: null, quotedMedia: [], offsetMinutes: -480, now: NOW, actions: false, bar: true, id })
-const first = embedOf(posts[0], avatarOf('RC', '#f0a35b', '#e0524f'), [terminal], 'b1')
+const first = embedSvg({
+  post: posts[0],
+  width: CARD_W,
+  avatar: person,
+  media: [],
+  quotedAvatar: logo,
+  quotedMedia: [release],
+  offsetMinutes: -480,
+  now: NOW,
+  actions: false,
+  bar: true,
+  id: 'b1',
+})
 
 // ---------------------------------------------------------------------------
 // The page
@@ -132,7 +157,7 @@ const BODY_TOP = 150
 const BODY_H = 1252 * 0 + 694 - BODY_TOP - 34
 const DETAIL_TOP = Math.round(BODY_TOP + (BODY_H - DETAIL_H) / 2)
 const LIST_TOP = Math.round(BODY_TOP + (BODY_H - LIST_H) / 2)
-const status = shimmerSvg('Searching posts that mention lumen-sync', 300, 0.9)
+const status = shimmerSvg('Searching posts that mention @lumenapp', 300, 0.9)
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 ${fontFaces}
 :root{--stage:#F9F7F4;--card:#fff;--text:#141413;--muted:#73726C;--hair:rgba(31,30,29,.10);--sans:"Anthropic Sans",-apple-system,sans-serif;--serif:"Anthropic Serif",Georgia,serif}
@@ -166,14 +191,14 @@ body{width:1252px;height:694px;background:var(--stage);font-family:var(--sans);c
   <div class="line">Hands any task to your Grok Bot, and shows what it finds on X the way X shows it.</div>
 </div>
 <div class="card detail">
-  <div class="top">${img(xLogo(18), 18, 18)}<div class="t">What people say about lumen-sync 2.3</div><div class="took">1m 19s</div></div>
+  <div class="top">${img(xLogo(18), 18, 18)}<div class="t">Feature requests for Lumen this month</div><div class="took">1m 19s</div></div>
   <div class="posts">${img(first.source, first.width, first.height)}</div>
 </div>
 <div class="card list">
   <div class="top">${img(grokBotIcon(30), 30, 30, 'class="icon"')}<div><div class="t">Grok Bot</div><div class="s">Tasks Claude handed to Grok Bot, and what came back</div></div></div>
-  ${row(img(faceSvg(24, 'r1', 3.4), 24, 24), 'Bug reports about lumen-sync this week', img(status.source, status.width, status.height), '0:42')}
-  ${row(img(xLogo(18), 18, 18), 'What people say about lumen-sync 2.3', 'Found 14 posts; most praise the faster builds', '1m 19s')}
-  ${row(img(faceStill(24, 'r3'), 24, 24), 'Second opinion on the 2.4 roadmap', 'Good plan; fix the Windows cache bug first', '2m 04s')}
+  ${row(img(faceSvg(24, 'r1', 3.4), 24, 24), 'Bug reports about Lumen this week', img(status.source, status.width, status.height), '0:42')}
+  ${row(img(xLogo(18), 18, 18), 'Feature requests for Lumen this month', 'Found 23 posts; pinned folders asked for most', '1m 19s')}
+  ${row(img(faceStill(24, 'r3'), 24, 24), 'Second opinion on the 2.4 roadmap', 'Good plan; ship pinned folders first', '2m 04s')}
 </div>
 </body></html>`
 
