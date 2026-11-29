@@ -11,7 +11,7 @@
 // It runs apart from Claude Code so a reply still lands while a session reloads,
 // and stops by itself once no job has waited for a while.
 //
-//   node callback-relay.mjs [--detach] <dir> <cloudflared>
+//   node callback-listener.mjs [--detach] <dir> <cloudflared>
 //
 // With --detach it starts itself again in the background, apart from whatever
 // started it (its output going to <dir>/helper.log), and returns at once: the
@@ -29,7 +29,7 @@ const args = process.argv.slice(2)
 const isDetaching = args[0] === '--detach'
 const [dir, cloudflared] = isDetaching ? args.slice(1) : args
 if (!dir || !cloudflared) {
-  process.stderr.write('usage: callback-relay.mjs [--detach] <dir> <cloudflared>\n')
+  process.stderr.write('usage: callback-listener.mjs [--detach] <dir> <cloudflared>\n')
   process.exit(2)
 }
 

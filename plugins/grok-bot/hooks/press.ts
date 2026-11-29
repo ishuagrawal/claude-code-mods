@@ -2,8 +2,8 @@ import type { ClientModule } from 'claude-code'
 
 /**
  * A transparent block over a post's card that makes the drawing itself the
- * control (a Button or Link holds text alone, never a picture), as Relay's
- * image tiles do: a click opens the post on X.
+ * control (a Button or Link holds text alone, never a picture): a click opens
+ * the post on X.
  */
 export type PressProps = { columns: number; rows: number; url: string }
 

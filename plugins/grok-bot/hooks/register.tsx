@@ -349,7 +349,7 @@ async function openTunnel($: EngineInterface): Promise<string> {
   await $.fs.write(`${dir}/pending/.keep`, '')
   await removeFile($, session.host, `${dir}/tunnel.json`)
   const launchedAt = Date.now()
-  await launchHelper($, session.host, tools, `${session.root}/helper/callback-relay.mjs`, dir)
+  await launchHelper($, session.host, tools, `${session.root}/helper/callback-listener.mjs`, dir)
 
   for (let i = 0; i < 120; i += 1) {
     await pause($, session.host, tools, 500)

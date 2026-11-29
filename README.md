@@ -14,7 +14,7 @@ Some mods work with an app or service of yours, set up once on the computer wher
 | Mod | Needs |
 | --- | --- |
 | Budget fence | Nothing |
-| Grok Bot | macOS, Windows or Linux, a Grok Bot's webhook, Node and `cloudflared` |
+| Grok Bot | A Grok Bot's webhook, Node and `cloudflared` |
 
 Each mod's README says how to set it up.
 

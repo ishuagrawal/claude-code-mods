@@ -80,7 +80,7 @@ Use the X API values as you read them; do not round or abbreviate numbers. Leave
 
 Grok Bot runs in the cloud and answers only by calling back a URL, so the mod needs one Grok can reach:
 
-1. The first time Claude asks Grok something, the mod starts a helper (`helper/callback-relay.mjs`, run with Node). It listens on `127.0.0.1` only and asks `cloudflared` for a temporary public address: a Cloudflare quick tunnel, which needs no account and stores nothing. The helper checks the address through public DNS (1.1.1.1) before handing it over, since a lookup made too early locally can stick as "not found".
+1. The first time Claude asks Grok something, the mod starts a helper (`helper/callback-listener.mjs`, run with Node). It listens on `127.0.0.1` only and asks `cloudflared` for a temporary public address: a Cloudflare quick tunnel, which needs no account and stores nothing. The helper checks the address through public DNS (1.1.1.1) before handing it over, since a lookup made too early locally can stick as "not found".
 2. Each job's callback is `<tunnel>/<secret>/<jobId>`. The secret is made fresh each time the helper starts. The helper takes a reply only at that path and only while the job is waiting; anything else gets a 404, and bodies over 1 MB are refused.
 3. A reply lands as a file only you can read in the mod's data folder (`~/.claude/plugins/data/…/callbacks/inbox`), and the mod picks it up within two seconds.
 
@@ -128,7 +128,7 @@ On your computer it runs Node (the helper), `cloudflared` (the tunnel) and `curl
 | `hooks/embed.ts`, `hooks/font.ts` | The embed's HTML and its height |
 | `hooks/glyphs.ts`, `hooks/assets.ts`, `hooks/face.ts`, `hooks/shimmer.ts` | Every picture the mod draws, from the assets above |
 | `hooks/press.ts`, `hooks/tap.ts` | Transparent blocks that turn a drawn card or word into a click |
-| `helper/callback-relay.mjs` | The callback listener and its tunnel |
+| `helper/callback-listener.mjs` | The callback listener and its tunnel |
 | `tools/face/` | Rebuilds the working face from the Grok Bot app |
 | `tests/grok-bot.test.tsx` | Tests, with a made-up account and posts (`claude plugin test plugins/grok-bot`) |
 | `tests/host.test.ts` | Tests of each system's commands, the picture fallbacks and the Arial embed |

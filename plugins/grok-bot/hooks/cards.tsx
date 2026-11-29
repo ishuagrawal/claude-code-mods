@@ -16,7 +16,7 @@ import { age, compact, joined, postSegments, postText, profileCount, replyingTo,
 
 type Els = ReturnType<EngineInterface['ui']['resolve']>
 
-/** The desktop pane's pixels per body column (measured for Relay: 45 columns ≈ 400 px). */
+/** The desktop pane's pixels per body column (measured: 45 columns ≈ 400 px). */
 export const PX_PER_COLUMN = 8.9
 
 export type Kit = {
