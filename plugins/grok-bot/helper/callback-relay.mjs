@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Receives Grok Bot's replies on this Mac.
+// Receives Grok Bot's replies on this computer (macOS, Linux or Windows).
 //
 // Grok Bot runs in the cloud and answers by POSTing to a callback URL, so this
 // listens on 127.0.0.1 only and asks `cloudflared` for a temporary public
@@ -11,19 +11,39 @@
 // It runs apart from Claude Code so a reply still lands while a session reloads,
 // and stops by itself once no job has waited for a while.
 //
-//   node callback-relay.mjs <dir> <cloudflared>
+//   node callback-relay.mjs [--detach] <dir> <cloudflared>
+//
+// With --detach it starts itself again in the background, apart from whatever
+// started it (its output going to <dir>/helper.log), and returns at once: the
+// same on macOS, Linux and Windows, with no shell.
 
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { Resolver } from 'node:dns/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const [dir, cloudflared] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const isDetaching = args[0] === '--detach'
+const [dir, cloudflared] = isDetaching ? args.slice(1) : args
 if (!dir || !cloudflared) {
-  process.stderr.write('usage: callback-relay.mjs <dir> <cloudflared>\n')
+  process.stderr.write('usage: callback-relay.mjs [--detach] <dir> <cloudflared>\n')
   process.exit(2)
+}
+
+if (isDetaching) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const log = openSync(join(dir, 'helper.log'), 'a')
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), dir, cloudflared], {
+    detached: true,
+    stdio: ['ignore', log, log],
+    windowsHide: true,
+  })
+  child.unref()
+  closeSync(log)
+  process.exit(0)
 }
 
 const MAX_BODY = 1024 * 1024
@@ -49,7 +69,16 @@ function log(...parts) {
 function writeAtomic(path, text) {
   const tmp = `${path}.${process.pid}.tmp`
   writeFileSync(tmp, text, { mode: 0o600 })
-  renameSync(tmp, path)
+  // Windows refuses to replace a file another process has open for a moment; try again briefly.
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      renameSync(tmp, path)
+      return
+    } catch (error) {
+      if (attempt >= 20 || (error.code !== 'EPERM' && error.code !== 'EBUSY' && error.code !== 'EACCES')) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+    }
+  }
 }
 
 function writeState(fields) {
@@ -59,6 +88,7 @@ function writeState(fields) {
 function shutdown(reason) {
   log('stopping:', reason)
   try {
+    // SIGTERM on macOS and Linux; Windows ends the process outright.
     child?.kill('SIGTERM')
   } catch {}
   try {
@@ -111,6 +141,7 @@ server.listen(0, '127.0.0.1', () => {
   writeState({ state: 'starting', port })
   child = spawn(cloudflared, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], {
     stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
   })
   const watch = data => {
     const text = data.toString()
@@ -129,7 +160,7 @@ server.listen(0, '127.0.0.1', () => {
 
 /**
  * A new quick tunnel's name takes a few seconds to exist. Ready once Cloudflare's
- * public DNS knows it: asking this Mac's own resolver too early makes it remember
+ * public DNS knows it: asking this computer's own resolver too early makes it remember
  * "no such name" for a while, though Grok, in the cloud, would reach it fine.
  */
 async function confirm(port) {
@@ -156,6 +187,8 @@ async function confirm(port) {
 setInterval(() => {
   let waiting = 0
   for (const name of readdirSync(pendingDir)) {
+    // The mod's .keep holds the folder open; it isn't a job.
+    if (name.startsWith('.')) continue
     const path = join(pendingDir, name)
     try {
       if (Date.now() - statSync(path).mtimeMs > PENDING_MAX_AGE_MS) unlinkSync(path)

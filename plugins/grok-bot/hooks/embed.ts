@@ -7,14 +7,16 @@
 // real links sit beside it. Pure strings, so the tests cover them.
 //
 // An SVG has a fixed height, so the height is worked out here: every part's
-// size comes from react-tweet's stylesheet, and the text's lines from San
-// Francisco's own character widths (font.ts), the font the embed draws in.
+// size comes from react-tweet's stylesheet, and the text's lines from the
+// character widths of the font the embed draws in (font.ts): San Francisco on a
+// Mac, Arial elsewhere.
 
 import type { GrokPost } from '../types'
 import type { Widths } from './font'
-import { SF_BODY20, SF_QUOTE15, SF_TRACKING } from './font'
+import { face } from './font'
 import { VERIFIED_COLORS, X_APP_ICON_BOX, X_APP_ICONS } from './assets'
-import { postText, segmentsOf } from './protocol'
+import type { Segment } from './protocol'
+import { age, compact, postSegments, replyingTo, segmentLabel, shownReposts } from './protocol'
 
 /**
  * The card fills the pane: as wide as the pane's body, up to this (a guard,
@@ -37,8 +39,10 @@ export type EmbedInput = {
   media: readonly EmbedPicture[]
   quotedAvatar: EmbedPicture
   quotedMedia: readonly EmbedPicture[]
-  /** The Mac's offset from UTC in minutes, so times read as the person's clock. */
+  /** This computer's offset from UTC in minutes, so times read as the person's clock. */
   offsetMinutes: number
+  /** The clock, for a quoted post's age ("5h", "Nov 25"); absent, the age is left out. */
+  now?: number
   /** At most this many lines of the post's text, the rest cut with "…". */
   maxLines?: number
   /**
@@ -89,6 +93,8 @@ const QUOTED_HEADER = 12 + 20
 const QUOTED_PAD_X = 12
 const QUOTED_LINE = 20
 const QUOTED_BODY_MARGIN = 4 + 12
+/** A quoted reply's "Replying to" line, under its header. */
+const QUOTED_REPLY = 4 + 20
 const INFO = 2 + 32
 const ACTIONS = 1 + 4 + 4 + 32
 const REPLIES = 4 + 32 + 4
@@ -116,7 +122,7 @@ function wordWidth(word: string, table: Widths, size: number): number {
     count += 1
   }
 
-  return sum * size + count * (SF_TRACKING[size] ?? 0)
+  return sum * size + count * (face().tracking[size] ?? 0)
 }
 
 /**
@@ -159,11 +165,9 @@ export function lineCount(text: string, width: number, size: number, table: Widt
   return lines
 }
 
-/** The text as the embed shows it: links as their display text, without https://. */
-export function shownText(text: string): string {
-  return segmentsOf(text)
-    .map(one => (one.kind === 'text' ? one.text : one.kind === 'mention' ? `@${one.username}` : one.label))
-    .join('')
+/** The text as the embed shows it: each link as X's short form of it. */
+export function shownText(segments: readonly Segment[]): string {
+  return segments.map(segmentLabel).join('')
 }
 
 // ---------------------------------------------------------------------------
@@ -208,8 +212,8 @@ export const PREVIEW = { lines: 4, media: 140, quotedLines: 2 } as const
  * the blank between paragraphs) where nothing shows that there's more. The
  * preview ends on the limit-th line with words; `isCut` when more follow.
  */
-export function previewLines(text: string, width: number, limit: number): { lines: number; isCut: boolean } {
-  const paragraphs = shownText(text).replace(/\s+$/, '').split('\n')
+export function previewLines(shown: string, width: number, limit: number): { lines: number; isCut: boolean } {
+  const paragraphs = shown.replace(/\s+$/, '').split('\n')
   let lines = 0
   let words = 0
   for (const [i, paragraph] of paragraphs.entries()) {
@@ -217,7 +221,7 @@ export function previewLines(text: string, width: number, limit: number): { line
       lines += 1
       continue
     }
-    const own = lineCount(paragraph, width, 20, SF_BODY20)
+    const own = lineCount(paragraph, width, 20, face().body20)
     if (words + own >= limit) {
       const isLast = i === paragraphs.length - 1
       return { lines: lines + (limit - words), isCut: words + own > limit || !isLast }
@@ -240,16 +244,16 @@ export function layoutOf(input: EmbedInput): Layout {
   const width = Math.round(Math.min(EMBED_MAX, Math.max(EMBED_MIN, input.width)))
   const content = width - 2 * BORDER - 2 * ARTICLE_PAD_X
   const { post } = input
-  const allLines = lineCount(shownText(postText(post)), content, 20, SF_BODY20)
+  const allLines = lineCount(shownText(postSegments(post)), content, 20, face().body20)
   const maxLines = linesOf(input)
   const isPreview = input.isPreview === true
-  const preview = isPreview && maxLines !== undefined ? previewLines(postText(post), content, maxLines) : null
+  const preview = isPreview && maxLines !== undefined ? previewLines(shownText(postSegments(post)), content, maxLines) : null
   const bodyLines = preview !== null ? preview.lines : maxLines === undefined ? allLines : Math.min(allLines, maxLines)
   const fullMedia = mediaHeight(post.media.length, content - 2 * BORDER, input.media[0] ?? null)
   const media = isPreview ? Math.min(fullMedia, PREVIEW.media) : fullMedia
   const quoted = post.quoted
   const quotedInner = content - 2 * BORDER
-  const quotedLines = quoted === null ? 0 : Math.min(lineCount(shownText(postText(quoted)), quotedInner - 2 * QUOTED_PAD_X, 15, SF_QUOTE15), isPreview ? PREVIEW.quotedLines : 6)
+  const quotedLines = quoted === null ? 0 : Math.min(lineCount(shownText(postSegments(quoted)), quotedInner - 2 * QUOTED_PAD_X, 15, face().quote15), isPreview ? PREVIEW.quotedLines : 6)
   const quotedMedia = quoted === null || isPreview ? 0 : mediaHeight(quoted.media.length, quotedInner, input.quotedMedia[0] ?? null)
 
   const textEnd = BORDER + ARTICLE_PAD_Y + HEADER + (post.replyTo === null ? 0 : REPLY_TO) + bodyLines * BODY_LINE
@@ -263,7 +267,7 @@ export function layoutOf(input: EmbedInput): Layout {
     (foldTop === null ? 0 : FOLD.gap + FOLD.height) +
     (media === 0 ? 0 : MEDIA_MARGIN + media + 2 * BORDER) +
     // The quoted post's bottom margin drops when the foot follows it (`.quoted:has(+ .foot)`).
-    (quoted === null ? 0 : (input.bar ? 1 : 2) * QUOTED_MARGIN + 2 * BORDER + QUOTED_HEADER + QUOTED_BODY_MARGIN + quotedLines * QUOTED_LINE + quotedMedia) +
+    (quoted === null ? 0 : (quoted.replyTo === null ? 0 : QUOTED_REPLY) + (input.bar ? 1 : 2) * QUOTED_MARGIN + 2 * BORDER + QUOTED_HEADER + QUOTED_BODY_MARGIN + quotedLines * QUOTED_LINE + quotedMedia) +
     (input.bar ? STEP + FOOT : INFO + (input.actions === false ? 0 : ACTIONS + REPLIES))
 
   return { width, height, content, bodyLines, isCut: preview !== null ? preview.isCut : bodyLines < allLines, foldTop, mediaHeight: media, quotedLines, quotedMediaHeight: quotedMedia }
@@ -273,11 +277,9 @@ export function layoutOf(input: EmbedInput): Layout {
 // Words as the embed writes them
 
 /** react-tweet's formatNumber: 534, 4.3K, 1.2M. */
+/** A count as X writes it under a post (compact: 3.1K, 10K, 5.2M). */
 export function embedCount(n: number): string {
-  if (n > 999999) return `${(n / 1000000).toFixed(1)}M`
-  if (n > 999) return `${(n / 1000).toFixed(1)}K`
-
-  return String(n)
+  return compact(n)
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -354,9 +356,18 @@ function avatarHtml(picture: EmbedPicture, name: string, size: number): string {
   return `<span class="avph" style="font-size:${Math.round(size * 0.42)}px">${letter}</span>`
 }
 
-function bodyHtml(text: string): string {
-  return segmentsOf(text)
-    .map(one => (one.kind === 'text' ? esc(one.text) : `<span class="link">${esc(one.kind === 'mention' ? `@${one.username}` : one.label)}</span>`))
+/** "Replying to @a and @b" (or "@a and 2 others"), the names in link blue, as X writes it. */
+function replyingHtml(post: GrokPost): string {
+  const names = replyingTo(post)
+  const at = (name: string) => `<span class="link">@${esc(name)}</span>`
+  const list = names.length <= 1 ? names.map(at).join('') : names.length === 2 ? `${at(names[0] ?? '')} and ${at(names[1] ?? '')}` : `${at(names[0] ?? '')} and ${names.length - 1} others`
+
+  return `Replying to ${list}`
+}
+
+function bodyHtml(segments: readonly Segment[]): string {
+  return segments
+    .map(one => (one.kind === 'text' ? esc(one.text) : `<span class="link">${esc(segmentLabel(one))}</span>`))
     .join('')
 }
 
@@ -385,7 +396,7 @@ const STYLE = `
 .stat svg{width:20px;height:20px;fill:currentColor;flex:none}
 :where(.t,.t *){margin:0;padding:0;box-sizing:border-box}
 .quoted:has(+ .foot){margin-bottom:0}
-.t{width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;color:var(--font);-webkit-font-smoothing:antialiased}
+.t{width:100%;height:100%;font-family:var(--family);font-size:16px;color:var(--font);-webkit-font-smoothing:antialiased}
 .root{width:100%;height:100%;overflow:hidden;font-weight:400;border:var(--border);border-radius:12px;background:var(--bg)}
 .article{height:100%;display:flex;flex-direction:column;padding:12px 16px}
 .header{display:flex;flex:none;padding-bottom:12px;line-height:20px;font-size:15px;white-space:nowrap;overflow:hidden}
@@ -403,7 +414,7 @@ const STYLE = `
 .foldrow{flex:none;display:flex;height:${FOLD.height}px;margin-top:${FOLD.gap}px}
 .fold{font-size:15px;line-height:${FOLD.height}px;color:var(--blue2);white-space:nowrap}
 .xicon{width:23.75px;height:23.75px;fill:var(--font)}
-.replyto{flex:none;color:var(--secondary);font-size:15px;line-height:20px;margin-bottom:4px}
+.replyto{flex:none;color:var(--secondary);font-size:15px;line-height:20px;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bodywrap{flex:1 1 auto;min-height:0;overflow:hidden}
 .body{font-size:20px;line-height:24px;overflow-wrap:break-word;white-space:pre-wrap}
 .clamp{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
@@ -424,6 +435,9 @@ const STYLE = `
 .qauthor{display:flex;margin:0 8px;align-items:center;min-width:0}
 .qname{font-weight:700;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .qusername{color:var(--secondary);margin-left:2px;text-overflow:ellipsis;overflow:hidden}
+.qdot{color:var(--secondary);padding:0 4px;flex:none}
+.qwhen{color:var(--secondary);flex:none}
+.qreplyto{color:var(--secondary);font-size:15px;line-height:20px;height:20px;margin-top:4px;padding:0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qbody{font-size:15px;line-height:20px;margin:4px 0 12px;padding:0 12px;overflow-wrap:break-word;white-space:pre-wrap}
 .info{flex:none;display:flex;align-items:center;color:var(--secondary);margin-top:2px;white-space:nowrap;height:32px}
 .time{font-size:15px;line-height:20px}
@@ -443,7 +457,7 @@ function statsHtml(post: GrokPost, room: number): string {
   const m = post.metrics
   const stats: [keyof typeof X_APP_ICONS, number | null, string][] = [
     ['reply', m.replies, 'replies'],
-    ['repost', m.reposts, 'reposts'],
+    ['repost', shownReposts(m), 'reposts'],
     ['heart', m.likes, 'likes'],
     ['views', m.views, 'impressions'],
     ['bookmark', m.bookmarks, 'bookmarks'],
@@ -451,7 +465,7 @@ function statsHtml(post: GrokPost, room: number): string {
   // Every count X has, in X's order, each in an equal cell so the icons fall on a regular grid, as on X;
   // when a count won't fit its cell (a narrow card), the last ones go.
   const present = stats.filter(([, value]) => value !== null)
-  const widthOf = ([, value]: (typeof stats)[number]) => 20 + 4 + Math.ceil(wordWidth(embedCount(value as number), SF_QUOTE15, 13)) + 8
+  const widthOf = ([, value]: (typeof stats)[number]) => 20 + 4 + Math.ceil(wordWidth(embedCount(value as number), face().quote15, 13)) + 8
   while (present.length > 1 && Math.max(...present.map(widthOf)) > room / present.length) present.pop()
   const shown = present
     .map(([icon, value, word]) => `<span class="stat" title="${word}">${svgIcon(X_APP_ICONS[icon], '', `0 0 ${X_APP_ICON_BOX} ${X_APP_ICON_BOX}`)}<span>${embedCount(value as number)}</span></span>`)
@@ -484,6 +498,8 @@ export function embedSvg(input: EmbedInput): { source: string; width: number; he
   const { post } = input
   const quoted = post.quoted
   const time = embedTime(post.createdAt, input.offsetMinutes)
+  // A quoted post's header ends in its age, as X's: "5h", then "Nov 25".
+  const quotedWhen = quoted === null || input.now === undefined ? null : age(quoted.createdAt, input.now, input.offsetMinutes)
   const likes = post.metrics.likes
   const replies = post.metrics.replies
   const maxLines = linesOf(input)
@@ -499,15 +515,16 @@ export function embedSvg(input: EmbedInput): { source: string; width: number; he
     `<div class="author"><div class="name"><span class="nametext">${esc(post.author.name)}</span>${badge(post.author.verified, `${id}-v`)}</div>` +
     `<div class="meta"><span class="username">@${esc(post.author.username)}</span></div></div>` +
     `<div class="brand">${svgIcon(ICON.x, 'xicon')}</div></div>` +
-    (post.replyTo === null ? '' : `<div class="replyto">Replying to <span class="link">@${esc(post.replyTo)}</span></div>`) +
-    `<div class="bodywrap"><p class="body${clamp}" dir="auto">${bodyHtml(postText(post))}</p></div>` +
+    (post.replyTo === null ? '' : `<div class="replyto">${replyingHtml(post)}</div>`) +
+    `<div class="bodywrap"><p class="body${clamp}" dir="auto">${bodyHtml(postSegments(post))}</p></div>` +
     (input.fold === undefined ? '' : foldHtml(input.fold)) +
     mediaHtml(post, input.media, layout.mediaHeight, true) +
     (quoted === null
       ? ''
       : `<div class="quoted"><div class="qheader"><div class="qavatar">${avatarHtml(input.quotedAvatar, quoted.author.name, 20)}</div>` +
-        `<div class="qauthor"><span class="qname">${esc(quoted.author.name)}</span>${badge(quoted.author.verified, `${id}-qv`)}<span class="qusername">@${esc(quoted.author.username)}</span></div></div>` +
-        `<p class="qbody clamp" style="-webkit-line-clamp:${layout.quotedLines}" dir="auto">${bodyHtml(postText(quoted))}</p>` +
+        `<div class="qauthor"><span class="qname">${esc(quoted.author.name)}</span>${badge(quoted.author.verified, `${id}-qv`)}<span class="qusername">@${esc(quoted.author.username)}</span>${quotedWhen === null ? '' : `<span class="qdot">·</span><span class="qwhen">${esc(quotedWhen)}</span>`}</div></div>` +
+        (quoted.replyTo === null ? '' : `<div class="qreplyto">${replyingHtml(quoted)}</div>`) +
+        `<p class="qbody clamp" style="-webkit-line-clamp:${layout.quotedLines}" dir="auto">${bodyHtml(postSegments(quoted))}</p>` +
         (input.isPreview === true ? '' : mediaHtml(quoted, input.quotedMedia, layout.quotedMediaHeight, false)) +
         `</div>`) +
     (input.bar
@@ -518,7 +535,7 @@ export function embedSvg(input: EmbedInput): { source: string; width: number; he
 
   const source =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" width="${layout.width}" height="${layout.height}">` +
-    `<style>${STYLE.replace(/\n/g, '')}</style>` +
+    `<style>${STYLE.replace(/\n/g, '')}.t{--family:${face().family}}</style>` +
     `<foreignObject x="0" y="0" width="${layout.width}" height="${layout.height}">${html}</foreignObject></svg>`
 
   return { source, width: layout.width, height: layout.height, foldTop: layout.foldTop }
@@ -537,7 +554,7 @@ export function hoverTint(width: number, height: number, fold: { top: number; la
     fold === null
       ? ''
       : `<foreignObject x="17" y="${fold.top}" width="${width - 34}" height="${FOLD.height}">` +
-        `<div xmlns="http://www.w3.org/1999/xhtml" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:${FOLD.height}px;white-space:nowrap;-webkit-font-smoothing:antialiased">` +
+        `<div xmlns="http://www.w3.org/1999/xhtml" style="font-family:${face().family};font-size:15px;line-height:${FOLD.height}px;white-space:nowrap;-webkit-font-smoothing:antialiased">` +
         `<span class="u" style="color:transparent;text-decoration:underline">${fold.label}</span></div></foreignObject>`
 
   return (

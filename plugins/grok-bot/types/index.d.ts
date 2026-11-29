@@ -49,6 +49,8 @@ export type GrokPost = {
   media: GrokMedia[]
   quoted: GrokPost | null
   replyTo: string | null
+  /** Each link in `text`: its t.co address, the page it opens, and the short form X shows (the API's entities.urls). */
+  urls: { url: string; expandedUrl: string; displayUrl: string }[]
   linkPreview: { url: string; title: string; domain: string; imageUrl: string | null } | null
   isBestMatch: boolean
   note: string | null
@@ -65,6 +67,8 @@ export type GrokJob = {
   jobId: string
   title: string
   task: string
+  /** The task is about X, so Grok was asked for posts and accounts; missing on jobs from before. */
+  isOnX?: boolean
   botName: string
   toolUseId: string | null
   status: GrokStatus

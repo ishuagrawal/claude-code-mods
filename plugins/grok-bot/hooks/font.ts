@@ -1,6 +1,7 @@
 // San Francisco's advance widths (in em), read from macOS's own /System/Library/Fonts/SFNS.ttf
 // at the optical sizes the embed uses: 20 px (a post's text) and 15 px (a quoted post's).
-// The embed's -apple-system font is this one, so a post's line count can be worked out exactly.
+// The embed's -apple-system font is this one on a Mac, so a post's line count can be worked out exactly.
+// Off a Mac it draws in Arial instead (ARIAL_FACE below), whose widths are known just as well.
 
 export type Widths = { ascii: readonly number[]; extra: Readonly<Record<string, number>> }
 
@@ -14,3 +15,31 @@ export const SF_QUOTE15: Widths = { ascii: [0.2812, 0.311, 0.4775, 0.6299, 0.629
  * when it won't. px per character, by font size.
  */
 export const SF_TRACKING: Readonly<Record<number, number>> = { 20: -0.44, 15: -0.25 }
+
+/**
+ * Arial's advance widths (in em), read from macOS's /System/Library/Fonts/Supplemental/Arial.ttf.
+ * Off a Mac the embed draws in Arial: Windows has it, and Linux's Liberation Sans and Arimo
+ * are made to Arial's widths, so one table serves every size and every system but macOS.
+ */
+export const ARIAL: Widths = { ascii: [0.2778, 0.2778, 0.355, 0.5562, 0.5562, 0.8892, 0.667, 0.1909, 0.333, 0.333, 0.3892, 0.584, 0.2778, 0.333, 0.2778, 0.2778, 0.5562, 0.5562, 0.5562, 0.5562, 0.5562, 0.5562, 0.5562, 0.5562, 0.5562, 0.5562, 0.2778, 0.2778, 0.584, 0.584, 0.584, 0.5562, 1.0151, 0.667, 0.667, 0.7222, 0.7222, 0.667, 0.6108, 0.7778, 0.7222, 0.2778, 0.5, 0.667, 0.5562, 0.833, 0.7222, 0.7778, 0.667, 0.7778, 0.7222, 0.667, 0.6108, 0.7222, 0.667, 0.9438, 0.667, 0.667, 0.6108, 0.2778, 0.2778, 0.2778, 0.4692, 0.5562, 0.333, 0.5562, 0.5562, 0.5, 0.5562, 0.5562, 0.2778, 0.5562, 0.5562, 0.2222, 0.2222, 0.5, 0.2222, 0.833, 0.5562, 0.5562, 0.5562, 0.5562, 0.333, 0.5, 0.2778, 0.5562, 0.5, 0.7222, 0.5, 0.5, 0.5, 0.334, 0.2598, 0.334, 0.584], extra: { "’": 0.2222, "‘": 0.2222, "“": 0.333, "”": 0.333, "…": 1.0, "—": 1.0, "–": 0.5562, "·": 0.333, "•": 0.3501, "€": 0.5562, "£": 0.5562 } }
+
+/** The font the embed draws in, the widths its line breaks are worked out from, and its tracking (px per character, by size). */
+export type Face = { family: string; body20: Widths; quote15: Widths; tracking: Readonly<Record<number, number>> }
+
+/** macOS: San Francisco, the system font. */
+export const SF_FACE: Face = { family: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif", body20: SF_BODY20, quote15: SF_QUOTE15, tracking: SF_TRACKING }
+
+/** Windows and Linux: Arial, or a font with Arial's widths. */
+export const ARIAL_FACE: Face = { family: "Arial,'Liberation Sans',Arimo,Helvetica,sans-serif", body20: ARIAL, quote15: ARIAL, tracking: {} }
+
+let current: Face = SF_FACE
+
+/** The face the embed draws in now. */
+export function face(): Face {
+  return current
+}
+
+/** Draws the embed in `next` from now on (the session sets it from the system it runs on). */
+export function useFace(next: Face) {
+  current = next
+}

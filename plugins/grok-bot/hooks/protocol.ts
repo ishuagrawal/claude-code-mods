@@ -88,6 +88,7 @@ export const RESPONSE_FORMAT = {
     'metrics: { replies, reposts, likes, quotes, bookmarks, views } (numbers; omit any you could not read), ' +
     'media: [{ type ("photo" | "video" | "gif"), url (the image, or a video\'s preview image), alt }], ' +
     'quoted (the quoted post in this same shape, or null), replyTo (username or null), ' +
+    'urls ([{ url (the t.co link exactly as it appears in text), expandedUrl, displayUrl }] for every link in text, as the X API\'s entities.urls has them), ' +
     'linkPreview ({ url, title, domain, imageUrl } or null), isBestMatch (true for the single best match when you were asked to find one), note (one short line on why it is included, optional) }',
   users:
     'Array of X accounts, ONLY when the task itself asks about an account (its profile, bio, followers, following or post count). ' +
@@ -102,6 +103,11 @@ export const TASK_SUFFIX = [
   `- data.users: ${RESPONSE_FORMAT.users}`,
   'Use the X API values as you read them; do not round or abbreviate numbers. Leave data.posts or data.users out when none apply.',
 ].join('\n')
+
+/** Whether a task's words are about X: posts, tweets, accounts, handles. */
+export function mentionsX(text: string): boolean {
+  return /\b(posts?|tweets?|tweeted|twitter|x\.com|reposts?|quote tweets?|timeline|followers)\b|(^|\s)@\w/i.test(text) || /\bX\b/.test(text)
+}
 
 export type Envelope = {
   protocol: typeof PROTOCOL
@@ -125,13 +131,17 @@ export function envelopeOf(input: {
   task: string
   context: Record<string, unknown> | null
   callbackUrl: string
+  /** The task is about X, so Grok is asked for posts and accounts the mod can draw. */
+  isOnX: boolean
 }): Envelope {
+  const context = input.isOnX ? { ...(input.context ?? {}), responseFormat: RESPONSE_FORMAT } : (input.context ?? undefined)
+
   return {
     protocol: PROTOCOL,
     jobId: input.jobId,
     bot: { id: input.bot.id, name: input.bot.name },
-    task: input.task + TASK_SUFFIX,
-    context: { ...(input.context ?? {}), responseFormat: RESPONSE_FORMAT },
+    task: input.isOnX ? input.task + TASK_SUFFIX : input.task,
+    ...(context === undefined ? {} : { context }),
     source: { interface: 'claude-code' },
     callback: {
       url: input.callbackUrl,
@@ -141,7 +151,7 @@ export function envelopeOf(input: {
         status: '"progress" | "completed" | "failed"',
         summary: 'Short one-line summary of progress or the final outcome',
         output: 'Full markdown or plain-text answer (optional on progress updates)',
-        data: 'Structured JSON object: { posts, users } as described in the task',
+        data: input.isOnX ? 'Structured JSON object: { posts, users } as described in the task' : 'Optional structured JSON object, only if structured results help; leave it out otherwise',
         error: 'Optional error explanation when status is failed',
       },
       instructions:
@@ -215,7 +225,7 @@ export function parseCallback(bodyText: string): Callback {
     explicitSummary ??
     (firstLine(error ?? output, 180) || (status === 'failed' ? 'Grok Bot reported a failure.' : status === 'progress' ? 'Grok Bot is working.' : 'Grok Bot completed.'))
 
-  return { status, summary, output, ...(data !== undefined ? { data } : {}), ...(error !== undefined ? { error } : {}) }
+  return { status, summary: unescaped(summary), output: unescaped(output), ...(data !== undefined ? { data } : {}), ...(error !== undefined ? { error: unescaped(error) } : {}) }
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +236,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function str(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
+  return typeof value === 'string' && value.trim() !== '' ? unescaped(value).trim() : null
+}
+
+/**
+ * Grok sometimes escapes its line breaks twice, so a post arrives with the two
+ * characters `\n` where its line breaks were. Text with no real line break but
+ * a literal `\n` gets its breaks back; text that has real ones is left alone.
+ */
+export function unescaped(text: string): string {
+  if (/[\r\n]/.test(text) || !text.includes('\\n')) return text
+
+  return text.replace(/\\r\\n|\\n|\\r/g, '\n')
 }
 
 function num(value: unknown): number | null {
@@ -308,6 +329,31 @@ export function userOf(value: unknown): GrokUser | null {
   }
 }
 
+/**
+ * The short form X shows for a link: the address without its scheme or
+ * "www.", a bare "/" path dropped, cut at 26 characters with "…" (as X's
+ * display_url: youtube.com/watch?v=gTpn5W…).
+ */
+export function displayUrlOf(expanded: string): string {
+  const bare = expanded.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/^([^/?#]+)\/$/, '$1')
+
+  return bare.length > 26 ? `${bare.slice(0, 26)}…` : bare
+}
+
+function urlsOf(value: unknown): GrokPost['urls'] {
+  if (!Array.isArray(value)) return []
+  const out: GrokPost['urls'] = []
+  for (const one of value) {
+    if (!isRecord(one)) continue
+    const url = str(pick(one, ['url', 'tco', 'shortUrl']))
+    const expandedUrl = str(pick(one, ['expandedUrl', 'expanded_url', 'expanded', 'unwound_url']))
+    if (url === null || expandedUrl === null) continue
+    out.push({ url, expandedUrl, displayUrl: str(pick(one, ['displayUrl', 'display_url'])) ?? displayUrlOf(expandedUrl) })
+  }
+
+  return out
+}
+
 function mediaOf(value: unknown): GrokMedia[] {
   if (!Array.isArray(value)) return []
   const media: GrokMedia[] = []
@@ -332,7 +378,7 @@ export function postOf(value: unknown, depth = 0): GrokPost | null {
   const author =
     userOf(rawAuthor) ??
     userOf({ username: typeof rawAuthor === 'string' ? rawAuthor : (pick(value, ['username', 'authorUsername']) ?? fromUrl?.[1]), name: pick(value, ['authorName', 'name']) })
-  const text = typeof value.text === 'string' ? value.text : (str(pick(value, ['fullText', 'full_text', 'content'])) ?? '')
+  const text = typeof value.text === 'string' ? unescaped(value.text) : (str(pick(value, ['fullText', 'full_text', 'content'])) ?? '')
   if (author === null || (id === null && text === '')) return null
   const metrics = isRecord(value.metrics) ? value.metrics : isRecord(value.publicMetrics) ? value.publicMetrics : isRecord(value.public_metrics) ? value.public_metrics : {}
   const count = (...keys: string[]) => {
@@ -364,6 +410,7 @@ export function postOf(value: unknown, depth = 0): GrokPost | null {
     media: mediaOf(pick(value, ['media', 'images', 'photos'])),
     quoted,
     replyTo: str(pick(value, ['replyTo', 'inReplyTo', 'in_reply_to_username']))?.replace(/^@/, '') ?? null,
+    urls: urlsOf(pick(value, ['urls']) ?? (isRecord(value.entities) ? value.entities.urls : undefined)),
     linkPreview:
       preview === null || previewUrl === null
         ? null
@@ -425,21 +472,51 @@ export function resultsOf(data: unknown): { posts: GrokPost[]; users: GrokUser[]
 // Words and numbers as X shows them
 
 /** Counts as X writes them: 987, 1.2K, 34.5K, 1.2M. */
+/**
+ * A count as X writes it under a post: cut, never rounded, to one decimal
+ * under 10 of a unit and whole units from there (3,181 → 3.1K, 10,406 → 10K,
+ * 139,009 → 139K, 5,258,953 → 5.2M; checked on x.com).
+ */
 export function compact(n: number): string {
-  // As the Grok Bot app's X card counts: compact, one decimal at most.
   const abs = Math.abs(n)
-  const one = (value: number, unit: string) => `${(Math.round(value * 10) / 10).toFixed(1).replace(/\.0$/, '')}${unit}`
-  if (abs >= 999_950_000) return one(n / 1e9, 'B')
-  if (abs >= 999_950) return one(n / 1e6, 'M')
-  if (abs >= 1000) return one(n / 1e3, 'K')
+  const cut = (value: number, unit: string) => {
+    const shown = value < 10 ? Math.floor(value * 10) / 10 : Math.floor(value)
+
+    return `${n < 0 ? '-' : ''}${String(shown)}${unit}`
+  }
+  if (abs >= 1e9) return cut(abs / 1e9, 'B')
+  if (abs >= 1e6) return cut(abs / 1e6, 'M')
+  if (abs >= 1e3) return cut(abs / 1e3, 'K')
 
   return String(n)
+}
+
+/**
+ * A count as X writes it on a profile or a post's "Views" line: cut to one
+ * decimal, a trailing .0 dropped (412,345 → 412.3K, 140,561 → 140.5K,
+ * 139,009 → 139K; checked on x.com).
+ */
+export function profileCount(n: number): string {
+  const abs = Math.abs(n)
+  const cut = (value: number, unit: string) => `${n < 0 ? '-' : ''}${String(Math.floor(value * 10) / 10)}${unit}`
+  if (abs >= 1e9) return cut(abs / 1e9, 'B')
+  if (abs >= 1e6) return cut(abs / 1e6, 'M')
+  if (abs >= 1e3) return cut(abs / 1e3, 'K')
+
+  return String(n)
+}
+
+/** The repost count X shows: reposts and quote posts together (checked on x.com). */
+export function shownReposts(metrics: GrokPost['metrics']): number | null {
+  if (metrics.reposts === null && metrics.quotes === null) return null
+
+  return (metrics.reposts ?? 0) + (metrics.quotes ?? 0)
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** A post's age as X's timeline writes it: now, 5m, 3h, 2d, then Nov 24 (and the year when it isn't this one). */
-export function age(iso: string | null, now: number): string | null {
+export function age(iso: string | null, now: number, offsetMinutes = 0): string | null {
   if (iso === null) return null
   const at = Date.parse(iso)
   if (Number.isNaN(at)) return null
@@ -447,9 +524,9 @@ export function age(iso: string | null, now: number): string | null {
   if (ms < 60_000) return 'now'
   if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m`
   if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h`
-  if (ms < 7 * 86_400_000) return `${Math.floor(ms / 86_400_000)}d`
-  const date = new Date(at)
-  const year = new Date(now).getUTCFullYear() === date.getUTCFullYear() ? '' : `, ${date.getUTCFullYear()}`
+  // From a day on, X writes the date, in the viewer's time zone.
+  const date = new Date(at + offsetMinutes * 60_000)
+  const year = new Date(now + offsetMinutes * 60_000).getUTCFullYear() === date.getUTCFullYear() ? '' : `, ${date.getUTCFullYear()}`
 
   return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}${year}`
 }
@@ -463,20 +540,36 @@ export function joined(iso: string | null): string | null {
   return `Joined ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][date.getUTCMonth()]} ${date.getUTCFullYear()}`
 }
 
-export type Segment = { kind: 'text'; text: string } | { kind: 'mention'; username: string } | { kind: 'link'; url: string; label: string }
+export type Segment =
+  | { kind: 'text'; text: string }
+  | { kind: 'mention'; username: string }
+  | { kind: 'link'; url: string; label: string }
+  | { kind: 'tag'; tag: string; url: string }
 
-const SEGMENTS = /(https?:\/\/[^\s]+)|(?<![\w@/.])@([A-Za-z0-9_]{1,15})(?![\w@])/giu
+const SEGMENTS = /(https?:\/\/[^\s]+)|(?<![\w@/.])@([A-Za-z0-9_]{1,15})(?![\w@])|(?<![\p{L}\p{N}_&$#])([#＃$])([\p{L}\p{N}_]*[\p{L}_][\p{L}\p{N}_]*)/giu
 
-/** A post's text split as the Grok Bot app splits it: plain text, @mentions and links. */
+/** A post's text as X shows it, in parts, its links labelled from its own link list. */
+export function postSegments(post: GrokPost): Segment[] {
+  // With photos or video X draws no link card, so the card's link stays in the text, labelled as the card's page.
+  return segmentsOf(postText(post), post.urls ?? [], post.media.length > 0 ? (post.linkPreview?.url ?? null) : null)
+}
+
+/** What a part reads as: its text, @handle, #tag or the link's short form. */
+export function segmentLabel(one: Segment): string {
+  return one.kind === 'text' ? one.text : one.kind === 'mention' ? `@${one.username}` : one.kind === 'tag' ? one.tag : one.label
+}
+
 /**
  * A post's text as X shows it. The API's text ends in a t.co link for each
  * thing X draws as a card instead: the quoted post, the photos or video, the
  * link preview. X hides those trailing links, so this does too (the stored
  * text, which Claude reads, keeps them).
  */
-export function postText(post: Pick<GrokPost, 'text' | 'quoted' | 'media' | 'linkPreview'>): string {
-  const cards = (post.quoted === null ? 0 : 1) + (post.media.length === 0 ? 0 : 1) + (post.linkPreview === null ? 0 : 1)
-  let text = post.text.replace(/\s+$/, '')
+export function postText(post: Pick<GrokPost, 'text' | 'quoted' | 'media' | 'linkPreview' | 'replyTo'>): string {
+  // X draws a link card only for a post without photos or video; with them, the link stays in the text.
+  const cards = (post.quoted === null ? 0 : 1) + (post.media.length === 0 ? 0 : 1) + (post.linkPreview === null || post.media.length > 0 ? 0 : 1)
+  // A reply's leading @mentions are its "Replying to" line on X, not its text.
+  let text = (post.replyTo === null ? post.text : post.text.replace(LEADING_MENTIONS, '')).replace(/\s+$/, '')
   for (let i = 0; i < cards; i += 1) {
     const cut = text.replace(/\s*https?:\/\/t\.co\/\w+$/, '')
     if (cut === text) break
@@ -486,7 +579,32 @@ export function postText(post: Pick<GrokPost, 'text' | 'quoted' | 'media' | 'lin
   return text
 }
 
-export function segmentsOf(text: string): Segment[] {
+const LEADING_MENTIONS = /^(?:\s*@[A-Za-z0-9_]{1,15}(?![\w@]))+\s*/
+
+/** Who a reply answers, as X's "Replying to" line names them: its leading @mentions, else the account it replies to. */
+export function replyingTo(post: Pick<GrokPost, 'text' | 'replyTo'>): string[] {
+  if (post.replyTo === null) return []
+  const lead = LEADING_MENTIONS.exec(post.text)?.[0] ?? ''
+  const names = [...lead.matchAll(/@([A-Za-z0-9_]{1,15})/g)].map(one => one[1] ?? '').filter(Boolean)
+
+  return names.length > 0 ? names : [post.replyTo]
+}
+
+/** "@a", "@a and @b", or "@a and 2 others", as X's "Replying to" line reads. */
+export function replyingLine(names: readonly string[]): string {
+  if (names.length <= 1) return names.map(one => `@${one}`).join('')
+  if (names.length === 2) return `@${names[0]} and @${names[1]}`
+
+  return `@${names[0]} and ${names.length - 1} others`
+}
+
+/**
+ * A post's text in parts: plain text, @mentions, #hashtags and $cashtags, and
+ * links, each link labelled as X labels it (its short form from `urls`, else
+ * the link card's page when it is the one link left, else the link itself).
+ */
+export function segmentsOf(text: string, urls: GrokPost['urls'] = [], card: string | null = null): Segment[] {
+  const tcos = [...text.matchAll(/https?:\/\/t\.co\/\w+/g)]
   const out: Segment[] = []
   let at = 0
   for (const match of text.matchAll(SEGMENTS)) {
@@ -496,11 +614,20 @@ export function segmentsOf(text: string): Segment[] {
     if (match[1] !== undefined) {
       const url = match[1].replace(/[.,;:!?)\]}'"]+$/u, '')
       if (/^https?:\/\//.test(url)) {
-        segment = { kind: 'link', url, label: url.replace(/^https?:\/\//i, '').replace(/\/$/, '') }
+        const known = urls.find(one => one.url.replace(/^http:/, 'https:') === url.replace(/^http:/, 'https:'))
+        const expanded = known?.expandedUrl ?? (/^https?:\/\/t\.co\//.test(url) && card !== null && tcos.length === 1 ? card : null)
+        segment = known !== undefined ? { kind: 'link', url: known.expandedUrl, label: known.displayUrl } : { kind: 'link', url: expanded ?? url, label: displayUrlOf(expanded ?? url) }
         length = url.length
       }
     } else if (match[2] !== undefined) {
       segment = { kind: 'mention', username: match[2] }
+    } else if (match[3] !== undefined && match[4] !== undefined) {
+      const isCash = match[3] === '$'
+      // A cashtag is letters only, up to six of them, as X links it.
+      if (!isCash || /^[A-Za-z]{1,6}(?:_[A-Za-z]{1,2})?$/.test(match[4])) {
+        const tag = match[4]
+        segment = { kind: 'tag', tag: `${match[3]}${tag}`, url: isCash ? `https://x.com/search?q=%24${encodeURIComponent(tag)}` : `https://x.com/hashtag/${encodeURIComponent(tag)}` }
+      }
     }
     if (segment === null) continue
     if (index > at) out.push({ kind: 'text', text: text.slice(at, index) })

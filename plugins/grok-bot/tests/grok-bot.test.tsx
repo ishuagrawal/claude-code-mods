@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { completionNote } from '../hooks/register'
-import { age, bearerOf, botsOf, compact, envelopeOf, parseCallback, pickBot, postText, resultsOf, segmentsOf } from '../hooks/protocol'
+import { age, bearerOf, botsOf, compact, displayUrlOf, envelopeOf, mentionsX, parseCallback, pickBot, postSegments, postText, profileCount, replyingLine, replyingTo, resultsOf, segmentLabel, segmentsOf, shownReposts, unescaped } from '../hooks/protocol'
 import { postMarkdown } from '../hooks/cards'
 import { embedCount, embedSvg, embedTime, hoverTint, isLongPost, layoutOf, lineCount } from '../hooks/embed'
 import { SF_BODY20 } from '../hooks/font'
@@ -121,7 +121,7 @@ test('bots.json reads, and the primary is picked', () => {
 })
 
 test('the envelope speaks grok-bot/v1 and asks for posts and accounts as data', () => {
-  const envelope = envelopeOf({ jobId: 'gbjob_1', bot: { id: 'b', name: 'Grok Bot' }, task: 'Find it', context: null, callbackUrl: 'https://x.trycloudflare.com/s/gbjob_1' })
+  const envelope = envelopeOf({ jobId: 'gbjob_1', bot: { id: 'b', name: 'Grok Bot' }, task: 'Find it', context: null, callbackUrl: 'https://x.trycloudflare.com/s/gbjob_1', isOnX: true })
   expect(envelope.protocol).toBe('grok-bot/v1')
   expect(envelope.callback.url).toBe('https://x.trycloudflare.com/s/gbjob_1')
   expect(envelope.task.startsWith('Find it')).toBe(true)
@@ -129,6 +129,17 @@ test('the envelope speaks grok-bot/v1 and asks for posts and accounts as data', 
   // Accounts come back only when the task asks about one, not for every post's author.
   expect(envelope.task).toContain('ONLY when the task itself asks about an account')
   expect(Object.keys(envelope.context ?? {})).toContain('responseFormat')
+  expect(envelope.callback.expectedBody.data).toContain('{ posts, users }')
+})
+
+test('a task off X goes to Grok as written, without the X reply format', () => {
+  const envelope = envelopeOf({ jobId: 'gbjob_2', bot: { id: 'b', name: 'Grok Bot' }, task: 'Write a haiku about autumn', context: { mood: 'calm' }, callbackUrl: 'https://x.trycloudflare.com/s/gbjob_2', isOnX: false })
+  expect(envelope.task).toBe('Write a haiku about autumn')
+  expect(envelope.context).toEqual({ mood: 'calm' })
+  expect('context' in envelopeOf({ jobId: 'gbjob_3', bot: { id: 'b', name: 'Grok Bot' }, task: 'Hi', context: null, callbackUrl: 'https://x.trycloudflare.com/s/gbjob_3', isOnX: false })).toBe(false)
+  // A job from before `onX` was required is judged by its words.
+  for (const text of ['Find the launch posts', 'Who replied to @adapark', 'Top tweets this week', 'Trending on X']) expect(mentionsX(text)).toBe(true)
+  for (const text of ['Write a haiku about autumn', 'Explain the xz backdoor', 'Summarize this paper']) expect(mentionsX(text)).toBe(false)
 })
 
 test("Grok's free-form reply becomes posts: the best match first, then the other candidates", () => {
@@ -155,13 +166,21 @@ test('posts and accounts read under the X API names too, and only twimg.com pict
 })
 
 test('plain-text and progress replies parse', () => {
+  // Grok sometimes escapes its line breaks twice: a post with a literal \n and no real break gets its breaks back.
+  const doubled = '{"status":"completed","summary":"Found it","output":"# Latest\\\\n\\\\nOne post.","data":{"posts":[{"id":"1","text":"Like a mirror 🤩\\\\n\\\\nThis barred galaxy.","author":{"username":"nasa"}}]}}'
+  const reply = parseCallback(doubled)
+  expect(reply.output).toBe('# Latest\n\nOne post.')
+  expect(resultsOf(reply.data).posts[0]?.text).toBe('Like a mirror 🤩\n\nThis barred galaxy.')
+  // Text with real line breaks is left as it is, a literal \n in it included.
+  expect(unescaped('two lines\nwith a literal \\n in code')).toBe('two lines\nwith a literal \\n in code')
+  expect(unescaped('no breaks at all')).toBe('no breaks at all')
   expect(parseCallback('just text')).toMatchObject({ status: 'completed', output: 'just text' })
   expect(parseCallback('{"status":"progress","summary":"Searching X"}')).toMatchObject({ status: 'progress', summary: 'Searching X' })
   expect(parseCallback('{"error":"rate limited"}')).toMatchObject({ status: 'failed', error: 'rate limited' })
 })
 
 test("a post's trailing t.co links for its quoted post, photos and link card are hidden, as X hides them", () => {
-  const base = { quoted: null, media: [], linkPreview: null }
+  const base = { quoted: null, media: [], linkPreview: null, replyTo: null }
   const quoted = resultsOf({ posts: [{ id: '2', text: 'fair callout', author: { username: 'ruicosta' } }] }).posts[0] ?? null
   // A quote post: the link at the end is the quoted post's own address.
   expect(postText({ ...base, quoted, text: 'attributed to us 💀 https://t.co/NMMRjfxzND' })).toBe('attributed to us 💀')
@@ -175,13 +194,50 @@ test("a post's trailing t.co links for its quoted post, photos and link card are
   expect(postText({ ...base, quoted, text: 'two https://t.co/a https://t.co/b' })).toBe('two https://t.co/a')
 })
 
+test("a post's text reads as X shows it: links by their short form, a reply's mentions in its Replying to line, tags in blue (checked on x.com)", () => {
+  const base = { quoted: null, media: [], linkPreview: null, replyTo: null, urls: [] }
+  const post = (over: Record<string, unknown>) => ({ ...(resultsOf({ posts: [{ id: '1', text: 'x', author: { username: 'a' } }] }).posts[0] as NonNullable<ReturnType<typeof resultsOf>['posts'][0]>), ...base, ...over })
+  const read = (one: Parameters<typeof postSegments>[0]) => postSegments(one).map(segmentLabel).join('')
+  // A link with its entity reads as X's short form: no scheme, no www., cut at 26 characters.
+  const linked = post({ text: 'Watch it here https://t.co/hEwe', urls: [{ url: 'https://t.co/hEwe', expandedUrl: 'https://www.youtube.com/watch?v=gTpn5Whu2ao', displayUrl: 'youtube.com/watch?v=gTpn5W…' }] })
+  expect(read(linked)).toBe('Watch it here youtube.com/watch?v=gTpn5W…')
+  expect(postSegments(linked).find(one => one.kind === 'link')).toMatchObject({ url: 'https://www.youtube.com/watch?v=gTpn5Whu2ao' })
+  expect(displayUrlOf('https://nasaexchange.com/')).toBe('nasaexchange.com')
+  expect(displayUrlOf('https://go.nasa.gov/astro2026')).toBe('go.nasa.gov/astro2026')
+  // Grok's own field names for the list read too.
+  expect(resultsOf({ posts: [{ id: '2', text: 'see https://t.co/a', author: { username: 'a' }, entities: { urls: [{ url: 'https://t.co/a', expanded_url: 'https://example.com/page', display_url: 'example.com/page' }] } }] }).posts[0]?.urls).toEqual([{ url: 'https://t.co/a', expandedUrl: 'https://example.com/page', displayUrl: 'example.com/page' }])
+  // With a video, X draws no link card: the video's link goes, the card's stays, read as the card's page.
+  const video = post({ text: 'THEY CAUGHT A SHIP!\n\nhttps://t.co/hEwe https://t.co/4nuN', media: [{ type: 'video', url: 'v', alt: null }], linkPreview: { url: 'https://www.youtube.com/watch?v=gTpn5Whu2ao', title: 't', domain: 'youtube.com', imageUrl: null } })
+  expect(read(video)).toBe('THEY CAUGHT A SHIP!\n\nyoutube.com/watch?v=gTpn5W…')
+  // Without photos or video the card is drawn, and its link leaves the text.
+  expect(read(post({ text: 'Big news https://t.co/card', linkPreview: { url: 'https://example.com/a', title: 't', domain: 'example.com', imageUrl: null } }))).toBe('Big news')
+  // A reply: its leading mentions are the Replying to line, not text.
+  const reply = post({ text: '@adapark @lin_dev fair point. I deleted the thread.', replyTo: 'adapark' })
+  expect(read(reply)).toBe('fair point. I deleted the thread.')
+  expect(replyingTo(reply)).toEqual(['adapark', 'lin_dev'])
+  expect(replyingLine(['adapark', 'lin_dev'])).toBe('@adapark and @lin_dev')
+  expect(replyingLine(['a', 'b', 'c'])).toBe('@a and 2 others')
+  expect(replyingTo(post({ text: 'thanks!', replyTo: 'adapark' }))).toEqual(['adapark'])
+  // A mention inside the text stays.
+  expect(read(post({ text: 'Credit to @ruicosta for the fix', replyTo: null }))).toBe('Credit to @ruicosta for the fix')
+  // Hashtags and cashtags are links, as on X; a number alone is not a tag.
+  expect(segmentsOf('Go #Starship and $TSLA, not #1').filter(one => one.kind === 'tag').map(one => (one.kind === 'tag' ? one.tag : ''))).toEqual(['#Starship', '$TSLA'])
+  // X's repost count takes in the quote posts (9,853 reposts and 553 quotes read 10K).
+  expect(compact(shownReposts({ replies: null, reposts: 9853, likes: null, quotes: 553, bookmarks: null, views: null }) ?? 0)).toBe('10K')
+  expect(profileCount(412_345)).toBe('412.3K')
+  expect(profileCount(139_009)).toBe('139K')
+})
+
 test('numbers, ages and text read as X writes them', () => {
-  expect([999, 1000, 2412, 34_567, 488_211, 999_950, 1_200_000].map(compact)).toEqual(['999', '1K', '2.4K', '34.6K', '488.2K', '1M', '1.2M'])
+  // As X writes counts under a post: cut, never rounded; one decimal under 10 of a unit (checked on x.com).
+  expect([999, 1000, 2412, 3181, 10_406, 34_567, 99_233, 139_009, 488_211, 999_950, 1_200_000, 5_258_953].map(compact)).toEqual(['999', '1K', '2.4K', '3.1K', '10K', '34K', '99K', '139K', '488K', '999K', '1.2M', '5.2M'])
   const now = Date.parse('2026-11-25T12:00:00Z')
   expect(age('2026-11-25T11:59:30Z', now)).toBe('now')
   expect(age('2026-11-25T11:15:00Z', now)).toBe('45m')
   expect(age('2026-11-25T02:00:00Z', now)).toBe('10h')
-  expect(age('2026-11-22T12:00:00Z', now)).toBe('3d')
+  // From a day on, X writes the date (a quoted post from Nov 25 reads "Nov 25" on Nov 28; checked on x.com).
+  expect(age('2026-11-22T12:00:00Z', now)).toBe('Nov 22')
+  expect(age('2026-11-24T13:00:00Z', now)).toBe('23h')
   expect(age('2026-10-02T12:00:00Z', now)).toBe('Oct 2')
   expect(age('2025-10-02T12:00:00Z', now)).toBe('Oct 2, 2025')
   expect(segmentsOf('hi @adapark see https://example.com.').map(one => one.kind)).toEqual(['text', 'mention', 'text', 'link', 'text'])
@@ -248,6 +304,7 @@ function engine(on: On, replyBody: string | null) {
   const submitted: string[] = []
   const openedUrls: string[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.info', () => ({ value: { platform: 'macos' as const, transcriptPath: '/home/me/.claude/t.jsonl' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__grok-bot__grok' } }))
   on('command.register', () => ({ value: { command: 'grok-bot' } }))
   on('env.get', (_, e) => ({ value: (e as { name: string }).name === 'HOME' ? '/home/me' : undefined }))
@@ -320,7 +377,7 @@ test("a grok call sends the job, Grok's reply wakes Claude, and the card draws X
   })
 
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  const started = await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_x', title: 'Launch posts', task: 'Find the launch posts' })
+  const started = await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_x', title: 'Launch posts', task: 'Find the launch posts', onX: true })
   expect(String(started.result)).toContain('Started Grok Bot job g1 ("Launch posts") with Grok Bot')
   for (let i = 0; i < 20 && sent.length === 0; i += 1) await clock.advance(250)
 
@@ -358,7 +415,7 @@ test("a grok call sends the job, Grok's reply wakes Claude, and the card draws X
     expect((await card.findAll({ type: 'Text', text: 'Ada Park' })).length).toBe(2)
     expect((await card.find({ type: 'Text', text: /^@adapark · / }))?.text).toMatch(/^@adapark · .*15h$/)
     expect((await card.find({ type: 'Link', text: /15h/ }))?.props.href).toBe('https://x.com/adapark/status/1900000000000000101')
-    for (const count of ['312', '98', '2.4K', '488.2K', '120']) expect((await card.find({ type: 'Text', text: new RegExp(`^${count.replace('.', '\\.')}$`) }))?.text).toBe(count)
+    for (const count of ['312', '98', '2.4K', '488K', '120']) expect((await card.find({ type: 'Text', text: new RegExp(`^${count.replace('.', '\\.')}$`) }))?.text).toBe(count)
     expect(await card.find({ type: 'Text', text: /Fourth/ })).toBe(undefined)
     expect((await card.findAll({ type: 'Svg' })).some(one => String(one.props.alt).startsWith('Post by '))).toBe(false)
     if (surface !== 'terminal') {
@@ -464,7 +521,7 @@ test("a grok call sends the job, Grok's reply wakes Claude, and the card draws X
   for (const part of ['>Follow<', 'infolink', 'class="actions"', 'Read 312 replies']) expect(first).not.toContain(part)
   // The foot as X's post page has it, on one 12 px step: the time, a hairline, then the counts in X's own
   // icons (20 px, 4 px to the count) in equal cells. No buttons.
-  for (const part of ['class="foot"', 'row-gap:12px', 'class="when"', 'class="rule"', 'grid-template-columns:repeat(var(--n),1fr)', 'style="--n:5"', '.stat{display:flex;align-items:center;gap:4px', '<span>312</span>', '<span>98</span>', '<span>2.4K</span>', '<span>488.2K</span>', '<span>120</span>', 'M1.75 10a8 8 0 0 1 8-8h4.37', 'M6 21H4V11h2z']) expect(first).toContain(part)
+  for (const part of ['class="foot"', 'row-gap:12px', 'class="when"', 'class="rule"', 'grid-template-columns:repeat(var(--n),1fr)', 'style="--n:5"', '.stat{display:flex;align-items:center;gap:4px', '<span>312</span>', '<span>98</span>', '<span>2.4K</span>', '<span>488K</span>', '<span>120</span>', 'M1.75 10a8 8 0 0 1 8-8h4.37', 'M6 21H4V11h2z']) expect(first).toContain(part)
   for (const part of ['View on X', '>Copy<']) expect(first).not.toContain(part)
   expect((await pane.findAll({ type: 'Button' })).filter(one => /Copy/.test(one.text))).toEqual([])
   // The card is the control: a click opens the post on X...
@@ -494,6 +551,7 @@ test('without cloudflared the call says how to install it, and nothing is sent',
   const submitted: string[] = []
   const bots = JSON.stringify({ bots: [{ name: 'Grok Bot', webhookUrl: 'https://hook.example/run', webhookSecret: 'key_1' }] })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.info', () => ({ value: { platform: 'macos' as const, transcriptPath: '/home/me/.claude/t.jsonl' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__grok-bot__grok' } }))
   on('command.register', () => ({ value: { command: 'grok-bot' } }))
   on('env.get', (_, e) => ({ value: (e as { name: string }).name === 'HOME' ? '/home/me' : undefined }))
@@ -520,11 +578,20 @@ test('without cloudflared the call says how to install it, and nothing is sent',
   on('ui.notify', () => ({ value: { isSent: true, channel: 'client' as const } }))
 
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  const started = await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_y', title: 'X', task: 'Find it' })
+  const started = await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_y', title: 'X', task: 'Find it', onX: true })
   expect(String(started.result)).toContain('Started Grok Bot job g1')
   for (let i = 0; i < 20 && submitted.length === 0; i += 1) await clock.advance(250)
   expect(submitted[0]).toContain('Grok Bot job g1 ("X") failed')
   expect(submitted[0]).toContain('brew install cloudflared')
+  expect(sent.length).toBe(0)
+})
+
+test('a call without onX is refused, and nothing is sent', async ($, on) => {
+  mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
+  const { sent } = engine(on, SHAPED_REPLY)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const started = await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_z', title: 'Launch posts', task: 'Find the launch posts' })
+  expect(String(started.result)).toContain('Grok Bot needs `onX`')
   expect(sent.length).toBe(0)
 })
 
@@ -562,7 +629,7 @@ test("the embed's height matches what Chromium lays out (checked at 400, 520, 80
   expect(layoutOf({ ...input, width: 800, bar: true })).toMatchObject({ width: 800, bodyLines: 4, quotedLines: 3, height: 381 })
   expect(layoutOf({ ...input, width: 1000, bar: true })).toMatchObject({ width: 1000, bodyLines: 3, quotedLines: 2, height: 337 })
   // A photo stops growing at the height it has in a 550 px card; a wider card crops it, as X does.
-  const photo = { ...post, quoted: null, media: [{ type: 'photo' as const, url: 'https://pbs.twimg.com/media/a.jpg' }] }
+  const photo = { ...post, quoted: null, media: [{ type: 'photo' as const, url: 'https://pbs.twimg.com/media/a.jpg', alt: null }] }
   expect(layoutOf({ ...input, post: photo, media: [{ data: 'x', width: 600, height: 1200 }], width: 1000, bar: true }).mediaHeight).toBe(688)
   expect(layoutOf({ ...input, post: photo, media: [null], width: 1000, bar: true }).mediaHeight).toBe(542)
   expect(layoutOf({ ...input, width: 400, bar: true, isPreview: true, maxLines: 4, fold: 'more' })).toMatchObject({ height: 409, foldTop: 197 })
@@ -588,7 +655,7 @@ test("the embed's height matches what Chromium lays out (checked at 400, 520, 80
   expect(faded.indexOf('class="foldrow"')).toBeLessThan(faded.indexOf('class="quoted"'))
   expect(embedTime('2026-11-25T22:26:08.000Z', -480)).toBe('2:26 PM · Nov 25, 2026')
   expect(embedTime('2026-11-25T08:05:00.000Z', 0)).toBe('8:05 AM · Nov 25, 2026')
-  expect([534, 4329, 1_250_000].map(embedCount)).toEqual(['534', '4.3K', '1.3M'])
+  expect([534, 4329, 1_250_000].map(embedCount)).toEqual(['534', '4.3K', '1.2M'])
   expect(lineCount('a\n\nb', 300, 20, SF_BODY20)).toBe(3)
 })
 
@@ -636,7 +703,7 @@ test('while Grok works, the card shows the working face and a shimmering status 
   const clock = mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
   engine(on, null)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_x', title: 'Launch posts', task: 'Find the launch posts' })
+  await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_x', title: 'Launch posts', task: 'Find the launch posts', onX: true })
   for (let i = 0; i < 8; i += 1) await clock.advance(250)
 
   const desktop = await $.ui.mount({ ...CARD, surface: 'desktop' } as never)
@@ -693,11 +760,15 @@ test('while Grok works, the card shows the working face and a shimmering status 
 test('a finished task off X keeps the Grok Bot face, animated on desktop', async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
   const reply = JSON.stringify({ status: 'completed', summary: 'Wrote the haiku.', output: 'Autumn moonlight', data: {} })
-  const { submitted } = engine(on, reply)
+  const { sent, submitted } = engine(on, reply)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_x', title: 'A haiku about autumn', task: 'Write a haiku about autumn' })
+  await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_x', title: 'A haiku about autumn', task: 'Write a haiku about autumn', onX: false })
   for (let i = 0; i < 40 && submitted.length === 0; i += 1) await clock.advance(500)
   expect(submitted.length).toBe(1)
+  // Off X, Grok gets the brief as Claude wrote it, and `data` is optional.
+  const envelope = JSON.parse(sent[0]?.init.body ?? '{}')
+  expect(envelope.task).toBe('Write a haiku about autumn')
+  expect(envelope.callback.expectedBody.data).toContain('Optional')
 
   const pane = await $.ui.mount({
     plugin: 'grok-bot',
@@ -725,7 +796,7 @@ test('the action bar keeps every count at a normal width, and drops from the end
   const post = resultsOf({ posts: [{ id: '1', text: 'hi', author: { name: 'Ada', username: 'adapark' }, metrics: { replies: 234, reposts: 99, likes: 4329, views: 247223, bookmarks: 282 } }] }).posts[0]
   if (post === undefined) throw new Error('no post')
   const at = (width: number) => embedSvg({ post, width, avatar: null, media: [], quotedAvatar: null, quotedMedia: [], offsetMinutes: 0, actions: false, bar: true, id: 'w' }).source
-  for (const count of ['234', '99', '4.3K', '247.2K', '282']) expect(at(420)).toContain(`<span>${count}</span>`)
+  for (const count of ['234', '99', '4.3K', '247K', '282']) expect(at(420)).toContain(`<span>${count}</span>`)
   expect(at(250)).not.toContain('<span>282</span>')
   expect(at(250)).toContain('<span>234</span>')
 })

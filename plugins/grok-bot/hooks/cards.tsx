@@ -12,7 +12,7 @@ import { avatar, dataOf, mediaFrame, verifiedBadge, xIcon, xLogo } from './glyph
 import type { EmbedPicture } from './embed'
 import { embedSvg, FOLD, hoverTint, PREVIEW } from './embed'
 import type { Segment } from './protocol'
-import { age, compact, joined, postText, segmentsOf } from './protocol'
+import { age, compact, joined, postSegments, postText, profileCount, replyingTo, segmentLabel, segmentsOf, shownReposts } from './protocol'
 
 type Els = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -25,8 +25,10 @@ export type Kit = {
   Link: Elements['desktop']['Link'] | null
   Markdown: Elements['desktop']['Markdown'] | null
   isTerminal: boolean
-  /** Where posts draw as X's embedded tweet (HTML in an SVG): its width and the Mac's UTC offset. Null elsewhere. */
+  /** Where posts draw as X's embedded tweet (HTML in an SVG): its width and this computer's UTC offset. Null elsewhere. */
   embed: { width: number; offsetMinutes: number } | null
+  /** The person's offset from UTC in minutes, for dates as X writes them. */
+  offsetMinutes: number
   /** The surface runs an Svg's SMIL and CSS animation: the desktop app (drawn interactive) and the editor. */
   canAnimate: boolean
 }
@@ -53,6 +55,7 @@ export function kitOf(e: RenderInput, el: Els, options: { offsetMinutes?: number
     isTerminal,
     embed: canEmbed ? { width: Math.floor((typeof columns === 'number' && columns > 0 ? columns : 60) * PX_PER_COLUMN) - 2, offsetMinutes } : null,
     canAnimate: Svg !== null && (e.surface === 'desktop' || e.surface === 'vscode'),
+    offsetMinutes,
   }
 }
 
@@ -173,6 +176,7 @@ export function postMarkdown(segments: readonly Segment[]): string {
     .map(one => {
       if (one.kind === 'mention') return `[@${one.username}](https://x.com/${one.username})`
       if (one.kind === 'link') return `[${escape(one.label)}](${one.url.replace(/\)/g, '%29')})`
+      if (one.kind === 'tag') return `[${escape(one.tag)}](${one.url})`
 
       return escape(one.text)
     })
@@ -180,24 +184,24 @@ export function postMarkdown(segments: readonly Segment[]): string {
     .replace(/\r?\n/g, '  \n')
 }
 
-function Body(k: Kit, key: string, text: string, maxLines?: number): RenderChildren {
+function Body(k: Kit, key: string, segments: readonly Segment[], maxLines?: number): RenderChildren {
   const { Text } = k.el
-  if (text.trim() === '') return null
+  if (segments.map(segmentLabel).join('').trim() === '') return null
   // A card shows the post cut short; Markdown draws it whole, so a cut post is Text.
   if (k.Markdown !== null && maxLines === undefined) {
     const { Markdown } = k
 
-    return <Markdown key={key} text={postMarkdown(segmentsOf(text))} />
+    return <Markdown key={key} text={postMarkdown(segments)} />
   }
 
   return (
     <Text maxLines={maxLines} wrap="wrap">
-      {segmentsOf(text).map((one, i) =>
+      {segments.map((one, i) =>
         one.kind === 'text' ? (
           one.text
         ) : (
           <Text key={`${key}-s${i}`} color="#1d9bf0">
-            {one.kind === 'mention' ? `@${one.username}` : one.label}
+            {segmentLabel(one)}
           </Text>
         ),
       )}
@@ -208,7 +212,7 @@ function Body(k: Kit, key: string, text: string, maxLines?: number): RenderChild
 /** Name, seal and `@handle · age` on one line, as X writes them. */
 function Identity(k: Kit, key: string, post: GrokPost | null, user: GrokUser, now: number, size: 'base' | 'sm' = 'base'): RenderChildren {
   const { Box, Text } = k.el
-  const when = post === null ? null : age(post.createdAt, now)
+  const when = post === null ? null : age(post.createdAt, now, k.offsetMinutes)
   const textSize = size === 'sm' ? 'footnote' : undefined
 
   // As on X: the name opens the account, the time opens the post.
@@ -256,7 +260,7 @@ function StatRow(k: Kit, key: string, post: GrokPost): RenderChildren {
   return (
     <Box key={key} flexDirection="row" alignItems="center">
       {Stat(k, `${key}-r`, 'comment', m.replies)}
-      {Stat(k, `${key}-p`, 'arrows-cw', m.reposts)}
+      {Stat(k, `${key}-p`, 'arrows-cw', shownReposts(m))}
       {Stat(k, `${key}-l`, 'heart', m.likes)}
       {Stat(k, `${key}-v`, 'chart-bars', m.views)}
       {Stat(k, `${key}-b`, 'bookmark', m.bookmarks, true)}
@@ -344,9 +348,10 @@ function Quoted(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: nu
         {Pic(k, avatar(pictureFor(pictures, post.author.avatarUrl, 'avatar'), 20, post.author.name, `${key}a`), post.author.name, 20, 20)}
         {Identity(k, `${key}-id`, post, post.author, now, 'sm')}
       </Box>
-      {postText(post).trim() === '' ? null : (
+      {post.replyTo === null ? null : ReplyingTo(k, `${key}-re`, post)}
+      {postSegments(post).map(segmentLabel).join('').trim() === '' ? null : (
         <Text size="footnote" maxLines={isPreview ? PREVIEW.quotedLines : 4} wrap="wrap">
-          {postText(post)}
+          {postSegments(post).map(segmentLabel).join('')}
         </Text>
       )}
       {isPreview ? null : MediaGrid(k, `${key}-media`, post, pictures, cap)}
@@ -377,7 +382,7 @@ function Preview(k: Kit, key: string, post: GrokPost, pictures: Pictures, isShor
 
 /** One X post in its own card. */
 export function Post(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: number, options: PostOptions = {}): RenderElement {
-  return k.embed !== null && k.Svg !== null ? Embedded(k, `${key}-card`, post, pictures, options) : Card(k, `${key}-card`, post, pictures, now, options)
+  return k.embed !== null && k.Svg !== null ? Embedded(k, `${key}-card`, post, pictures, now, options) : Card(k, `${key}-card`, post, pictures, now, options)
 }
 
 /** One X post in its own card, as the Grok Bot app's X card draws it. */
@@ -393,17 +398,12 @@ function Card(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: numb
         {Pic(k, avatar(pictureFor(pictures, post.author.avatarUrl, 'avatar'), size, post.author.name, key), post.author.name, size, size)}
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
           {Identity(k, `${key}-id`, post, post.author, now)}
-          {post.replyTo === null ? null : (
-            <Text size="footnote" dimColor wrap="truncate-end">
-              {'Replying to '}
-              <Text color="#1d9bf0">{`@${post.replyTo}`}</Text>
-            </Text>
-          )}
+          {post.replyTo === null ? null : ReplyingTo(k, `${key}-re`, post)}
         </Box>
         {Pic(k, xLogo(16), 'X', 16, 16, <Text dimColor>𝕏</Text>)}
       </Box>
       {/* A preview draws paragraphs back to back, so its lines are all words: a blank line can't hide that there's more. */}
-      {Body(k, `${key}-text`, isPreview ? postText(post).replace(/\n\s*\n+/g, '\n') : postText(post), maxLines)}
+      {Body(k, `${key}-text`, isPreview ? collapsed(postSegments(post)) : postSegments(post), maxLines)}
       {options.fold === undefined ? null : FoldLink(k, `${key}-fold`, options.fold.onToggle, isPreview)}
       {MediaGrid(k, `${key}-media`, post, pictures, mediaCap(post), isPreview)}
       {post.quoted === null ? null : Quoted(k, `${key}-q`, post.quoted, pictures, now, mediaCap(post), isPreview)}
@@ -411,6 +411,29 @@ function Card(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: numb
       {StatRow(k, `${key}-stats`, post)}
     </Box>
   )
+}
+
+/** "Replying to @a and @b" (or "@a and 2 others"), as X writes it. */
+function ReplyingTo(k: Kit, key: string, post: GrokPost): RenderChildren {
+  const { Text } = k.el
+  const names = replyingTo(post)
+  const at = (name: string, i: number) => (
+    <Text key={`${key}-n${i}`} color="#1d9bf0">
+      {`@${name}`}
+    </Text>
+  )
+
+  return (
+    <Text key={key} size="footnote" dimColor wrap="truncate-end">
+      {'Replying to '}
+      {names.length <= 2 ? names.flatMap((name, i) => (i === 0 ? [at(name, i)] : [' and ', at(name, i)])) : [at(names[0] ?? '', 0), ` and ${names.length - 1} others`]}
+    </Text>
+  )
+}
+
+/** A preview's parts with paragraphs back to back, so its lines are all words. */
+function collapsed(segments: readonly Segment[]): Segment[] {
+  return segments.map(one => (one.kind === 'text' ? { ...one, text: one.text.replace(/\n\s*\n+/g, '\n') } : one))
 }
 
 /** The native card's fold link: X's "Show more" / "Show less" under the text, a real Button. */
@@ -446,7 +469,7 @@ const BAR_INSET = Math.round(17 / PX_PER_COLUMN)
  * block over it opens the post on X (a Button or Link holds text alone, never a
  * picture).
  */
-function Embedded(k: Kit, key: string, post: GrokPost, pictures: Pictures, options: PostOptions): RenderElement {
+function Embedded(k: Kit, key: string, post: GrokPost, pictures: Pictures, now: number, options: PostOptions): RenderElement {
   const { Box } = k.el
   const embed = k.embed as NonNullable<Kit['embed']>
   const Svg = k.Svg as NonNullable<Kit['Svg']>
@@ -460,6 +483,7 @@ function Embedded(k: Kit, key: string, post: GrokPost, pictures: Pictures, optio
     quotedAvatar: post.quoted === null ? null : embedPicture(pictureFor(pictures, post.quoted.author.avatarUrl, 'avatar')),
     quotedMedia: post.quoted === null ? [] : post.quoted.media.map(one => embedPicture(pictureFor(pictures, one.url, 'media', cap))),
     offsetMinutes: embed.offsetMinutes,
+    now,
     maxLines: options.maxLines,
     isPreview: options.isPreview === true,
     fold: options.fold === undefined ? undefined : options.isPreview === true ? ('more' as const) : ('less' as const),
@@ -582,7 +606,7 @@ function Count(k: Kit, key: string, value: number | null, word: string): RenderC
 
   return (
     <Text key={key} size="footnote">
-      <Text weight="semibold">{compact(value)}</Text>
+      <Text weight="semibold">{profileCount(value)}</Text>
       <Text dimColor>{` ${word}`}</Text>
     </Text>
   )
@@ -612,7 +636,7 @@ export function Profile(k: Kit, key: string, user: GrokUser, pictures: Pictures)
         </Box>
         {Pic(k, xLogo(16), 'X', 16, 16, <Text dimColor>𝕏</Text>)}
       </Box>
-      {user.bio === null ? null : Body(k, `${key}-bio`, user.bio)}
+      {user.bio === null ? null : Body(k, `${key}-bio`, segmentsOf(user.bio))}
       {facts.length === 0 && website === null ? null : (
         <Box flexDirection="row" columnGap="md" flexWrap="wrap">
           {facts.map(fact => (
