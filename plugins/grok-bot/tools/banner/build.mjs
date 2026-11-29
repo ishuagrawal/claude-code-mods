@@ -9,7 +9,8 @@
 // --fonts names a folder holding the Anthropic Sans and Serif variable fonts
 // (AnthropicSans-Romans-Variable-*.ttf, AnthropicSerif-Romans-Variable-*.ttf),
 // the type of Claude's own apps; without it the banner uses the system's.
-// Chrome (or Chromium) draws the page at twice its size into banner.png.
+// Chrome (or Chromium) draws the product's release image, then the page at
+// twice its size into banner.png.
 
 import { registerHooks } from 'node:module'
 import { execFileSync } from 'node:child_process'
@@ -49,6 +50,22 @@ const option = name => {
 }
 const fontsDir = option('--fonts')
 
+const chrome =
+  option('--chrome') ??
+  process.env.CHROME_PATH ??
+  ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].find(existsSync)
+if (chrome === undefined) throw new Error('No Chrome found: pass --chrome <path> or set CHROME_PATH.')
+const work = mkdtempSync(join(tmpdir(), 'grok-bot-banner-'))
+
+/** Draws a page with Chrome into a PNG at `scale`, in light mode whatever the system's appearance. */
+function shoot(html, name, width, height, scale, out = join(work, `${name}.png`)) {
+  const page = join(work, `${name}.html`)
+  writeFileSync(page, html)
+  execFileSync(chrome, ['--headless=new', '--disable-gpu', '--blink-settings=preferredColorScheme=1', '--hide-scrollbars', `--force-device-scale-factor=${scale}`, `--window-size=${width},${height}`, '--virtual-time-budget=3000', `--screenshot=${out}`, pathToFileURL(page).href], { stdio: 'ignore' })
+
+  return out
+}
+
 // ---------------------------------------------------------------------------
 // Made-up pictures: a person's profile photo (generated, of no one real), a
 // product's logo, and a screenshot of the product, drawn here
@@ -66,26 +83,62 @@ const logo = {
   width: 96,
   height: 96,
 }
-// Lumen's release card: the app's editor with its new offline badge.
-const release = {
-  data: svgData(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 50 1200 300"><defs>` +
-      `<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b5bf0"/><stop offset="1" stop-color="#8b3fe0"/></linearGradient></defs>` +
-      `<rect width="1200" height="520" fill="url(#bg)"/>` +
-      `<rect x="120" y="70" width="960" height="450" rx="22" fill="#fbfaf7"/><rect x="120" y="70" width="240" height="450" rx="22" fill="#f0eee6"/><rect x="340" y="70" width="20" height="450" fill="#f0eee6"/>` +
-      `<rect x="150" y="112" width="120" height="14" rx="7" fill="#8b3fe0" fill-opacity=".55"/>` +
-      `<rect x="150" y="150" width="170" height="12" rx="6" fill="#141413" fill-opacity=".18"/><rect x="150" y="180" width="150" height="12" rx="6" fill="#141413" fill-opacity=".18"/>` +
-      `<rect x="150" y="210" width="160" height="12" rx="6" fill="#141413" fill-opacity=".18"/><rect x="150" y="240" width="130" height="12" rx="6" fill="#141413" fill-opacity=".18"/>` +
-      `<text x="400" y="150" font-family="-apple-system,Helvetica,sans-serif" font-size="40" font-weight="700" fill="#141413">Launch checklist</text>` +
-      `<rect x="400" y="190" width="520" height="12" rx="6" fill="#141413" fill-opacity=".14"/><rect x="400" y="220" width="560" height="12" rx="6" fill="#141413" fill-opacity=".14"/>` +
-      `<rect x="400" y="250" width="440" height="12" rx="6" fill="#141413" fill-opacity=".14"/><rect x="400" y="300" width="500" height="12" rx="6" fill="#141413" fill-opacity=".14"/>` +
-      `<rect x="400" y="330" width="380" height="12" rx="6" fill="#141413" fill-opacity=".14"/>` +
-      `<rect x="860" y="104" width="186" height="46" rx="23" fill="#e3f6e8"/><circle cx="888" cy="127" r="8" fill="#2f9e55"/>` +
-      `<text x="906" y="135" font-family="-apple-system,Helvetica,sans-serif" font-size="22" font-weight="600" fill="#1f7a3d">Offline · saved</text></svg>`,
-  ),
-  width: 1200,
-  height: 300,
-}
+// Lumen's release image: the app's window, as a launch post shows it, saved offline.
+const RELEASE_W = 1200
+const RELEASE_H = 440
+const releaseHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}
+body{width:${RELEASE_W}px;height:${RELEASE_H}px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;-webkit-font-smoothing:antialiased;
+  background:radial-gradient(120% 140% at 85% 0%,#a77cf2 0%,#6b5cf0 45%,#4b46d8 100%)}
+.win{position:absolute;left:96px;top:44px;width:1008px;height:470px;background:#fff;border-radius:14px;overflow:hidden;
+  box-shadow:0 24px 60px rgba(25,16,80,.35),0 0 0 1px rgba(0,0,0,.08);display:flex;flex-direction:column}
+.bar{height:46px;flex:none;display:flex;align-items:center;padding:0 18px;border-bottom:1px solid #ecebe6;background:#faf9f6;position:relative}
+.dots{display:flex;gap:8px}.dots i{width:13px;height:13px;border-radius:50%;display:block}
+.bar .title{position:absolute;left:0;right:0;text-align:center;font-size:14px;font-weight:600;color:#3d3d3a}
+.pill{margin-left:auto;display:flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;background:#e5f5ea;color:#1d6b38;font-size:13px;font-weight:600;position:relative}
+.pill i{width:8px;height:8px;border-radius:50%;background:#2f9e55;display:block}
+.main{flex:1;display:flex;min-height:0}
+.side{width:232px;flex:none;background:#f6f5f1;border-right:1px solid #ecebe6;padding:16px 12px}
+.brand{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:700;color:#141413;padding:0 8px 14px}
+.brand b{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#5b5bf0,#8b3fe0);display:flex;align-items:center;justify-content:center}
+.brand b::after{content:"";width:9px;height:9px;border-radius:50%;border:2.5px solid #fff}
+.search{height:30px;border-radius:8px;background:#ebe9e3;color:#8f8d86;font-size:13px;display:flex;align-items:center;padding:0 10px;margin-bottom:16px}
+.sec{font-size:11px;font-weight:700;letter-spacing:.06em;color:#8f8d86;text-transform:uppercase;padding:0 8px 6px}
+.item{display:flex;align-items:center;gap:9px;height:30px;padding:0 8px;border-radius:7px;font-size:14px;color:#3d3d3a}
+.item .n{margin-left:auto;font-size:12px;color:#8f8d86}
+.item.on{background:#e3e0f9;color:#3b2fb8;font-weight:600}
+.fi{width:15px;height:12px;border-radius:2px 3px 3px 3px;background:#c9c6bd;position:relative;flex:none}
+.item.on .fi{background:#8f84ee}
+.doc{flex:1;padding:30px 44px;min-width:0}
+.doc h1{font-size:30px;font-weight:700;color:#141413;letter-spacing:-.4px}
+.meta{margin-top:8px;font-size:13px;color:#8f8d86}
+.doc p{margin-top:18px;font-size:15.5px;line-height:1.6;color:#3d3d3a;max-width:620px}
+.todo{margin-top:16px;display:flex;flex-direction:column;gap:11px}
+.todo div{display:flex;align-items:center;gap:11px;font-size:15.5px;color:#3d3d3a}
+.todo s{color:#a3a19a}
+.box{width:18px;height:18px;border-radius:5px;border:1.5px solid #c4c1b8;flex:none}
+.box.done{background:#5b5bf0;border-color:#5b5bf0;position:relative}
+.box.done::after{content:"";position:absolute;left:5px;top:1.5px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+</style></head><body><div class="win">
+<div class="bar"><div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+<div class="title">Q1 launch plan</div><div class="pill"><i></i>Offline · saved</div></div>
+<div class="main"><div class="side">
+<div class="brand"><b></b>Lumen</div><div class="search">Search notes</div>
+<div class="sec">Folders</div>
+<div class="item"><span class="fi"></span>Inbox<span class="n">12</span></div>
+<div class="item on"><span class="fi"></span>Launch<span class="n">8</span></div>
+<div class="item"><span class="fi"></span>Product<span class="n">24</span></div>
+<div class="item"><span class="fi"></span>Research<span class="n">9</span></div>
+<div class="item"><span class="fi"></span>Journal<span class="n">31</span></div>
+</div><div class="doc">
+<h1>Q1 launch plan</h1><div class="meta">Edited just now · Saved on this Mac</div>
+<p>Ship 2.3 on the 26th with offline mode front and center. Beta testers get the build two days early.</p>
+<div class="todo"><div><span class="box done"></span><s>Draft the release notes</s></div>
+<div><span class="box done"></span><s>Record the offline mode demo</s></div>
+<div><span class="box"></span>Update the pricing page</div>
+<div><span class="box"></span>Email the beta testers</div></div>
+</div></div></div></body></html>`
+const release = { data: `data:image/png;base64,${readFileSync(shoot(releaseHtml, 'release', RELEASE_W, RELEASE_H, 1)).toString('base64')}`, width: RELEASE_W, height: RELEASE_H }
 
 // ---------------------------------------------------------------------------
 // The X search that finished: a feature request for your product, quoting its release post
@@ -150,7 +203,8 @@ const row = (lead, title, meta, time) => `
   </div>`
 
 // The story, top to bottom in one chat: what you ask, the task Claude hands Grok Bot, the post it
-// found as X draws it, and Claude's answer. Beside it, the name, what it does, and two more tasks.
+// found as X draws it, and Claude's answer. Beside it, the name, what it does, and the tasks pane:
+// that same search first, then one at work and one off X.
 const W = 1252
 const CHAT_W = CARD_W + 44
 const PROMPT_H = 44
@@ -193,8 +247,9 @@ body{width:${W}px;height:${H}px;background:var(--stage);font-family:var(--sans);
   <div class="name">${img(grokBotIcon(54), 54, 54, 'class="icon"')}Grok Bot</div>
   <div class="line">Ask Claude for anything on X, or ask Grok by name. Your Grok Bot does the work, and the posts it finds come back the way X shows them.</div>
   <div class="more">
-    <div class="cap">More tasks</div>
+    <div class="cap">Grok Bot tasks</div>
     <div class="card tasks">
+      ${row(img(xLogo(18), 18, 18, 'style="margin:3px"'), 'Feature requests for Lumen this month', 'Found 23 posts; pinned folders asked for most', '1m 19s')}
       ${row(img(faceSvg(24, 'r1', 3.4), 24, 24), 'Bug reports about Lumen this week', img(status.source, status.width, status.height), '0:42')}
       ${row(img(faceStill(24, 'r3'), 24, 24), 'Second opinion on the 2.4 roadmap', 'Good plan; ship pinned folders first', '2m 04s')}
     </div>
@@ -208,20 +263,10 @@ body{width:${W}px;height:${H}px;background:var(--stage);font-family:var(--sans);
 </div>
 </body></html>`
 
-const work = mkdtempSync(join(tmpdir(), 'grok-bot-banner-'))
-const page = join(work, 'banner.html')
-writeFileSync(page, html)
 if (args.includes('--html-only')) {
+  const page = join(work, 'banner.html')
+  writeFileSync(page, html)
   console.log(page)
   process.exit(0)
 }
-
-const chrome =
-  option('--chrome') ??
-  process.env.CHROME_PATH ??
-  ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].find(existsSync)
-if (chrome === undefined) throw new Error('No Chrome found: pass --chrome <path> or set CHROME_PATH.')
-const out = join(root, 'banner.png')
-// Light, whatever the system's appearance: the mod's drawings follow the page's color scheme.
-execFileSync(chrome, ['--headless=new', '--disable-gpu', '--blink-settings=preferredColorScheme=1', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${W},${H}`, '--virtual-time-budget=3000', `--screenshot=${out}`, pathToFileURL(page).href], { stdio: 'ignore' })
-console.log(out)
+console.log(shoot(html, 'banner', W, H, 2, join(root, 'banner.png')))
