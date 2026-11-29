@@ -179,7 +179,7 @@ const NO_BOT = 'No Grok Bot is set up yet. Call grok_setup with step "check": it
 const SETUP_DESCRIPTION = [
   "Sets up the Grok Bot mod, step by step. Use it when the user asks to set up or connect Grok Bot, or when the grok tool says no Grok Bot is set up.",
   '`check` reports what is ready (Node.js and cloudflared, which receive Grok\'s replies, and the webhook URL and key) and says what to do next, with the install command for this system and the exact message to send in Grok Bot\'s chat to create the routine.',
-  "`save_url` and `save_key` save the routine's Webhook URL or Webhook key from the clipboard: first click Copy next to it in the routine in Grok Bot (or have the user do it), then call this. The key is saved to a file only the user can read, cleared from the clipboard, and never shown.",
+  "`save_url` and `save_key` save the routine's Webhook URL or Webhook key from the clipboard: first click the copy icon at the end of its row under Webhook in the routine in Grok Bot (POST to for the URL, key for the key; or have the user do it), then call this. The key is saved to a file only the user can read, cleared from the clipboard, and never shown.",
   'Ask the user before installing anything. When check says setup is done, test it with the grok tool.',
 ].join('\n\n')
 
@@ -203,14 +203,14 @@ async function setupStep($: EngineInterface, step: unknown): Promise<string> {
     const bots = await readText($, path)
     if (step === 'save_url') {
       const url = webhookUrlOf(copied)
-      if (url === null) return "The clipboard doesn't hold an https address. In Grok Bot, open the routine and click Copy next to Webhook URL, then call this again."
+      if (url === null) return "The clipboard doesn't hold an https address. In Grok Bot, open the routine and click the copy icon at the end of the POST to row under Webhook, then call this again."
       await $.fs.write(path, withWebhook(bots, 'webhookUrl', url))
       await makePrivate($, session.host, path, path.replace(/[\\/][^\\/]*$/, ''))
 
-      return `Saved the webhook URL (${new URL(url).host}) to ${path}. Next: click Copy next to Webhook key in the same routine, then call grok_setup with step "save_key".`
+      return `Saved the webhook URL (${new URL(url).host}) to ${path}. Next: click the copy icon at the end of the key row under Webhook in the same routine, then call grok_setup with step "save_key".`
     }
     const key = webhookUrlOf(copied) === null ? bearerOf(copied) : null
-    if (key === null) return "The clipboard doesn't hold a webhook key. In Grok Bot, click Copy next to Webhook key (not the URL), then call this again."
+    if (key === null) return "The clipboard doesn't hold a webhook key. In Grok Bot, click the copy icon at the end of the key row under Webhook (not POST to), then call this again."
     await $.fs.write(path, withWebhook(bots, 'webhookSecret', key))
     await makePrivate($, session.host, path, path.replace(/[\\/][^\\/]*$/, ''))
     await clearClipboard($, session.host)
@@ -236,13 +236,13 @@ async function setupStep($: EngineInterface, step: unknown): Promise<string> {
       : !hasUrl || !hasKey
         ? [
             'Next, in the Grok Bot app:',
-            "1. Open the chat of the Bot Claude should use, and send this message, exactly:",
+            "1. Open the chat of the Bot Claude should use (its name is in the pill at the top of the chat), and send this message, exactly:",
             '',
             ROUTINE_REQUEST,
             '',
-            "2. When Grok Bot has made the routine, open it: click the Bot's name at the top of the chat, then the routine under Routines.",
-            `3. ${hasUrl ? 'Webhook URL is saved.' : 'Click Copy next to Webhook URL, then call grok_setup with step "save_url".'}`,
-            `4. ${hasKey ? 'Webhook key is saved.' : 'Click Copy next to Webhook key, then call grok_setup with step "save_key".'}`,
+            '2. Grok Bot sets it up without asking. Open it: click "Created routine · Claude Code tasks" in the chat, or the Bot\'s name at the top of the chat and then "Claude Code tasks" under Routines.',
+            `3. ${hasUrl ? 'Webhook URL is saved.' : 'Under Webhook, click the copy icon at the end of the POST to row, then call grok_setup with step "save_url".'}`,
+            `4. ${hasKey ? 'Webhook key is saved.' : 'Click the copy icon at the end of the key row, then call grok_setup with step "save_key".'}`,
           ].join('\n')
         : 'Setup is done. Test it: call grok with onX false and the task "Reply with exactly: Grok Bot is connected."'
 

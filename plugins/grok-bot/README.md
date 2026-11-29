@@ -30,20 +30,22 @@ Other ways to install are in the [repository README](../../README.md#install).
 
 On Linux, `curl` fetches pictures (most systems have it), and with ImageMagick (`magick` or `convert`) they come out sharper. macOS and Windows need nothing more.
 
-**3. Create the routine in Grok Bot.** In the Grok Bot app, open the chat of the Bot Claude should use and send this message, exactly (`check` shows it too):
+**3. Create the routine in Grok Bot.** In the Grok Bot app, open the chat of the Bot Claude should use. The sidebar shows each Bot as an icon, and the open Bot's name is in the pill at the top of its chat. Send this message, exactly (`check` shows it too):
 
 > Set up a routine called "Claude Code tasks" that runs when a webhook fires. Each request is a task from Claude Code, as JSON (protocol grok-bot/v1): do what its `task` field asks, using `context` when it has one. When you finish, POST your result as JSON to the `callback.url` in the request, shaped like its `callback.expectedBody`: status "completed" with summary, output and data, or status "failed" with error. While you work, you may POST {"status":"progress","summary":"..."} to the same URL.
 
-Grok Bot sets up a routine named "Claude Code tasks" that runs whenever its webhook is called.
+Grok Bot sets the routine up without asking. You'll see "Created routine · Claude Code tasks" in the chat, and a new row under the Bot's **Routines**: "Claude Code tasks", "When a webhook fires". Grok Bot may also print the routine's URL in the chat.
 
-**4. Save the routine's webhook URL and key.** In Grok Bot, open the routine: click the Bot's name at the top of the chat, then "Claude Code tasks" under **Routines**. Then:
+If an agent does this step with computer use, Grok Bot's window has to be on a regular desktop: from another Space behind a full-screen app, the agent can't click or type in it without taking over the screen.
 
-1. Click **Copy** next to **Webhook URL**, and tell Claude it's copied. Claude runs `grok_setup` (`save_url`), which saves it from the clipboard.
-2. Click **Copy** next to **Webhook key**, and tell Claude. Claude runs `grok_setup` (`save_key`), which saves it from the clipboard and clears the clipboard. The key never appears in the chat, and nobody types it.
+**4. Save the routine's webhook URL and key.** Open the routine: click "Created routine · Claude Code tasks" in the chat, or click the Bot's name at the top of the chat (it opens a panel with **Routines**; if that panel is already open, the same click closes it) and then "Claude Code tasks". Under **Webhook** are three rows, **POST to**, **key** and **header**, each ending in a copy icon:
+
+1. Click the copy icon at the end of the **POST to** row (screen readers call it "Copy Webhook URL"), and tell Claude it's copied. Claude runs `grok_setup` (`save_url`), which saves it from the clipboard.
+2. Click the copy icon at the end of the **key** row ("Copy Webhook key"), and tell Claude. Claude runs `grok_setup` (`save_key`), which saves it from the clipboard and clears the clipboard. The key never appears in the chat, and nobody types it. (The **header** row's copy works too: the mod takes the key out of `Authorization: Bearer …`.)
 
 Both go to `~/.config/grok-bot/bots.json`, readable only by you.
 
-**5. Test it.** Ask Claude "ask grok to reply with OK". Grok's answer comes back under Claude's call within a few minutes.
+**5. Test it.** Ask Claude to "test Grok Bot". Claude asks Grok to "Reply with exactly: Grok Bot is connected.", and the answer comes back under Claude's call within a few minutes.
 
 ### Setting it up by hand
 
@@ -163,8 +165,8 @@ On your computer it runs Node (the helper), `cloudflared` (the tunnel) and `curl
 
 ## Troubleshooting
 
-- "cloudflared isn't installed" or "Node.js isn't installed": install it (see [Install](#install)); the message names the command for your system. A program installed while Claude Code runs is found on the next try.
-- "No Grok Bot is set up": add a bot to `~/.config/grok-bot/bots.json` (see [Install](#install)).
+- "cloudflared isn't installed" or "Node.js isn't installed": install it (see [Install and set up](#install-and-set-up)); the message names the command for your system. A program installed while Claude Code runs is found on the next try.
+- "No Grok Bot is set up": ask Claude to set up Grok Bot (see [Install and set up](#install-and-set-up)).
 - The webhook answers HTTP 401 or 403: check the bot's webhook key. Signing secrets (`whsec_…`) aren't supported yet; use the bot's webhook key.
 - No reply arrives: the helper's log is `callbacks/helper.log` in the mod's data folder (`~/.claude/plugins/data/…`). The pane's heading names a tunnel that failed to start.
 - Posts show without pictures: only pictures on X's own servers (`twimg.com`) are fetched; anything else Grok sends is left out. On Linux, check that `curl` is installed.
