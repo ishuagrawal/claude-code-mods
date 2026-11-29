@@ -34,9 +34,9 @@ Ask Claude for something from X, or ask for Grok by name, for X or anything else
 
 | Where | What it shows |
 | --- | --- |
-| Claude's tool call in the chat | While Grok works: the Grok Bot face at work, its status shimmering (Grok's own progress updates when it sends them) and the minutes it has taken. Once Grok answers: up to three posts as X cards, the best match first, and a profile card for any account you asked about. With no posts, the start of Grok's answer. |
-| Pane (`/grok-bot`) | Every task this session, newest first, each with **Open**. An open task shows all its posts as X embeds, any account you asked about, Grok's full answer, and the brief Claude sent (**Show** / **Hide**). **Expand all** / **Collapse all** sit beside the posts' heading. |
-| Row above the prompt | While Grok works: the working face, the task, its shimmering status, the time, and **Open**. |
+| Claude's tool call in the chat | While Grok works: the Grok Bot face at work, its status shimmering (Grok's own progress updates when it sends them) and a clock counting each second (`0:42`). Once Grok answers: up to three posts as X cards, the best match first, and a profile card for any account you asked about. With no posts, the start of Grok's answer. |
+| Pane (`/grok-bot`) | Every task this session, newest first, each with **Open**. A task's face moves only while Grok works; once it ends, a finished X search shows the X logo, and any other task (one off X, one that failed) the same face held still, beside what it took (`1m 19s`). An open task shows all its posts as X embeds, any account you asked about, Grok's full answer, and the brief Claude sent (**Show** / **Hide**). **Expand all** / **Collapse all** sit beside the posts' heading. |
+| Row above the prompt | While Grok works: the working face, the task, its shimmering status, its running clock, and **Open**. |
 
 Each post reads as X shows it: avatar, name and verified seal (blue, business gold or government grey), `@handle · age`, the text, photos or a video's preview, the quoted post, a link card, and the reply, repost, like, view and bookmark counts.
 

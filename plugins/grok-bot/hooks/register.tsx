@@ -36,8 +36,8 @@ const viewAtom = atom({ plugin: 'grok-bot', key: 'view' } as const, { jobId: nul
 // Posts open in full ("Show more"), by postKey; every other long post is a short preview.
 const openedAtom = atom({ plugin: 'grok-bot', key: 'opened' } as const, [], { shape: 'opened-1' })
 const tunnelAtom = atom({ plugin: 'grok-bot', key: 'tunnel' } as const, { state: 'off', detail: null }, { shape: 'tunnel-1' })
-// Named apart from the old per-second `tick`, so a timer an earlier version left running redraws nothing.
-const tickAtom = atom({ plugin: 'grok-bot', key: 'minute' } as const, 0)
+// Counts seconds while a job works, so its clock runs. Only what shows a running time reads it.
+const tickAtom = atom({ plugin: 'grok-bot', key: 'second' } as const, 0)
 // One member per job and per fetched picture, reached with memberOf(family, { requestId: id }).
 const jobFamily = atom({ plugin: 'grok-bot', key: 'job' } as const, null, { shape: 'job-1' })
 const pictureFamily = atom({ plugin: 'grok-bot', key: 'picture' } as const, null, { shape: 'picture-1' })
@@ -637,8 +637,8 @@ function isLive(job: GrokJob): boolean {
 
 function startTicking($: EngineInterface) {
   if (session.ticker !== null) return
-  // Once a minute: the running time shows whole minutes, and each redraw restarts the face's picture.
-  session.ticker = $.clock.every(60000, () => {
+  // Once a second: a running job's clock. Each drawing starts the face and shimmer where their loops are now, so they carry on.
+  session.ticker = $.clock.every(1000, () => {
     if (![...session.jobs.values()].some(isLive)) {
       session.ticker?.cancel()
       session.ticker = null
@@ -658,9 +658,8 @@ async function jobsOf($: EngineInterface): Promise<GrokJob[]> {
 // Drawing
 
 /**
- * A job's time: what it took, or while it runs whole minutes ("1m", "2m"), none in
- * the first. A drawing rebuilds its pictures, which starts the Grok Bot face over,
- * so a running job is redrawn once a minute, not each second.
+ * A job's time: while it runs, a clock counting each second (0:07, 1:19, 1:02:03);
+ * once it ends, what it took (1m 19s).
  */
 function Time(k: Kit, key: string, job: GrokJob, now: number): RenderElement | null {
   const { Text } = k.el
@@ -691,16 +690,17 @@ function metaOf(job: GrokJob): string {
   return job.current ?? 'Grok Bot is on it'
 }
 
-/** A running job's whole minutes: none in the first, then 1m, 2m… 1h 05m. */
-function minutes(ms: number): string | null {
-  const m = Math.floor(Math.max(0, ms) / 60000)
-  if (m === 0) return null
+/** A running job's clock: m:ss, then h:mm:ss past an hour. */
+export function clock(ms: number): string {
+  const s = Math.floor(Math.max(0, ms) / 1000)
+  const ss = String(s % 60).padStart(2, '0')
+  if (s < 3600) return `${Math.floor(s / 60)}:${ss}`
 
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+  return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${ss}`
 }
 
 function timeOf(job: GrokJob, now: number): string | null {
-  return isLive(job) ? minutes(now - job.startedAt) : took(job)
+  return isLive(job) ? clock(now - job.startedAt) : took(job)
 }
 
 /** A task about X: Claude said so, or, for a job from before `onX` was required, its words are about X. */
@@ -732,13 +732,24 @@ function Face(k: Kit, key: string, size: number, now: number, alt = 'Grok Bot'):
   return <Svg key={key} source={faceSvg(size, key, now / 1000)} alt={alt} width={size} height={size} />
 }
 
-/** A job's picture: the Grok Bot face while it works or for a task off X; the X mark for a finished X search. */
+/**
+ * A job's picture: the Grok Bot face at work while Grok works; once it ends, the X
+ * mark for an X search that finished, and the same face held still for the rest
+ * (a task off X, one that failed). Motion means working.
+ */
 function Lead(k: Kit, key: string, job: GrokJob, size: number, now: number): RenderElement | null {
   if (isLive(job)) return Face(k, `face-${key}`, size, now, 'Grok Bot is working')
-  if (!isXSearch(job)) return Face(k, `face-${key}`, size, now)
+  if (k.Svg === null) return null
+  if (job.status === 'done' && isXSearch(job)) return <k.Svg key={`x-${key}`} source={xLogo(size)} alt="X" width={size} height={size} />
+
+  return Still(k, key, size)
+}
+
+/** The Grok Bot face held still: nothing is at work. */
+function Still(k: Kit, key: string, size: number): RenderElement | null {
   if (k.Svg === null) return null
 
-  return <k.Svg key={`x-${key}`} source={xLogo(size)} alt="X" width={size} height={size} />
+  return <k.Svg key={`still-${key}`} source={faceStill(size, `still-${key}`)} alt="Grok Bot" width={size} height={size} />
 }
 
 /** What Grok is doing, shimmering as in the Grok Bot app where the surface animates; plain text elsewhere. */
@@ -1062,7 +1073,10 @@ export const register: Register = on => {
     trace($, `Pane ${e.props.placement}`)
     const k = kitOf(e, $.ui.resolve(e), { offsetMinutes: session.offsetMinutes, embeds: true })
     const jobs = await jobsOf($)
-    if (jobs.some(isLive)) await read($, tickAtom)
+    const view = await read($, viewAtom)
+    const open = view.jobId === null ? undefined : jobs.find(job => job.id === view.jobId)
+    // Only a drawing that shows a running clock redraws each second: the list, or a task still at work.
+    if (e.props.placement !== 'widget' && (open === undefined ? jobs.some(isLive) : isLive(open))) await read($, tickAtom)
     const now = await $.clock.now()
     const { Box, Text } = k.el
     if (e.props.placement === 'widget') {
@@ -1071,15 +1085,13 @@ export const register: Register = on => {
 
       return (
         <Box flexDirection="row" columnGap="xs" alignItems="center">
-          {last === undefined ? Face(k, 'widget-face', 16, now) : Lead(k, 'widget', live[0] ?? last, 16, now)}
+          {last === undefined ? Still(k, 'widget', 16) : Lead(k, 'widget', live[0] ?? last, 16, now)}
           <Text size="footnote" wrap="truncate-end">
             {live.length > 0 ? `${live.length} working` : (last?.title ?? 'No tasks')}
           </Text>
         </Box>
       )
     }
-    const view = await read($, viewAtom)
-    const open = view.jobId === null ? undefined : jobs.find(job => job.id === view.jobId)
     if (open !== undefined) return Detail($, k, open, view.expanded, now)
 
     return Overview($, k, jobs, await read($, tunnelAtom), now)

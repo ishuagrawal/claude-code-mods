@@ -109,8 +109,8 @@ declare module 'claude-code' {
       /** Posts shown whole rather than as short previews, as `jobId:postKey`. */
       opened: Shaped<string[]>
       tunnel: Shaped<GrokTunnel>
-      /** Counts minutes while a job works, so running times redraw. */
-      minute: number
+      /** Counts seconds while a job works, so its clock runs. */
+      second: number
     }
   }
 }

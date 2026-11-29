@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { completionNote } from '../hooks/register'
+import { clock as clockOf, completionNote } from '../hooks/register'
 import { age, bearerOf, botsOf, compact, displayUrlOf, envelopeOf, mentionsX, parseCallback, pickBot, postSegments, postText, profileCount, replyingLine, replyingTo, resultsOf, segmentLabel, segmentsOf, shownReposts, unescaped } from '../hooks/protocol'
 import { postMarkdown } from '../hooks/cards'
 import { embedCount, embedSvg, embedTime, hoverTint, isLongPost, layoutOf, lineCount } from '../hooks/embed'
@@ -709,8 +709,8 @@ test('while Grok works, the card shows the working face and a shimmering status 
   const desktop = await $.ui.mount({ ...CARD, surface: 'desktop' } as never)
   const face = (await desktop.findAll({ type: 'Svg' })).find(one => one.props.alt === 'Grok Bot is working')
   expect(String(face?.props.source)).toContain('repeatCount="indefinite"')
-  // A redraw restarts the face's picture, so the running time shows whole minutes only, none in the first.
-  expect(await desktop.find({ type: 'Text', text: /^\d+:\d\d$|^\dm$/ })).toBe(undefined)
+  // A running clock, from the first second.
+  expect((await desktop.find({ type: 'Text', text: /^\d+:\d\d$/ }))?.text).toBe('0:02')
   const status = (await desktop.findAll({ type: 'Svg' })).find(one => one.props.alt === 'Grok Bot is on it')
   expect(String(status?.props.source)).toContain('steps(60,end)')
   await desktop.unmount()
@@ -750,14 +750,18 @@ test('while Grok works, the card shows the working face and a shimmering status 
   expect(ahead(first.face, second.face, FACE_WORKING.seconds)).toBe(1)
   expect(ahead(first.shimmer, second.shimmer, 2.2)).toBe(1)
 
-  // Past the first minute, the time shows in whole minutes.
+  // The clock counts each second: a minute on, it reads 1:03, and the card redraws by itself each second.
   await clock.advance(60000)
   const later = await $.ui.mount({ ...CARD, surface: 'desktop' } as never)
-  expect((await later.find({ type: 'Text', text: /^\dm$/ }))?.text).toBe('1m')
+  expect((await later.find({ type: 'Text', text: /^\d+:\d\d$/ }))?.text).toBe('1:03')
+  await clock.advance(1000)
+  expect((await later.find({ type: 'Text', text: /^\d+:\d\d$/ }))?.text).toBe('1:04')
   await later.unmount()
+  expect(clockOf(59_999)).toBe('0:59')
+  expect(clockOf(3_723_000)).toBe('1:02:03')
 })
 
-test('a finished task off X keeps the Grok Bot face, animated on desktop', async ($, on) => {
+test('a finished task off X shows the Grok Bot face held still', async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
   const reply = JSON.stringify({ status: 'completed', summary: 'Wrote the haiku.', output: 'Autumn moonlight', data: {} })
   const { sent, submitted } = engine(on, reply)
@@ -777,9 +781,10 @@ test('a finished task off X keeps the Grok Bot face, animated on desktop', async
     surface: 'desktop',
     props: { title: 'Grok Bot', isFocused: false, bodyColumns: 48, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   })
-  const face = (await pane.findAll({ type: 'Svg' })).find(one => one.props.alt === 'Grok Bot' && String(one.props.source).includes('<animate'))
-  expect(String(face?.props.source)).toContain('repeatCount="indefinite"')
-  expect(face?.props.isInteractive).toBe(undefined)
+  // Motion means working: once done, the face holds still.
+  const drawn = (await pane.findAll({ type: 'Svg' })).map(one => String(one.props.source))
+  expect(drawn.some(source => source.includes('mask="url(#fs-'))).toBe(true)
+  expect(drawn.some(source => source.includes('<animate'))).toBe(false)
   expect((await pane.findAll({ type: 'Svg' })).some(one => one.props.alt === 'X')).toBe(false)
   expect((await pane.find({ type: 'Text', text: 'Wrote the haiku.' }))?.text).toBe('Wrote the haiku.')
   await pane.unmount()
