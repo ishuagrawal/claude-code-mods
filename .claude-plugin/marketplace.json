@@ -8,6 +8,11 @@
       "name": "budget-fence",
       "source": "./plugins/budget-fence",
       "description": "Pause a prompt or background agent before it runs too long, uses too many tokens, or uses too much of your usage limit."
+    },
+    {
+      "name": "grok-bot",
+      "source": "./plugins/grok-bot",
+      "description": "Hand your Grok Bot any task from Claude Code, and see the posts and accounts it finds on X as real X cards."
     }
   ]
 }
