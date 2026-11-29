@@ -75,7 +75,8 @@ export const ROUTINE_REQUEST =
   'Each request is a task from Claude Code, as JSON (protocol grok-bot/v1): do what its `task` field asks, using `context` when it has one. ' +
   'When you finish, POST your result as JSON to the `callback.url` in the request, shaped like its `callback.expectedBody`: ' +
   'status "completed" with summary, output and data, or status "failed" with error. ' +
-  'While you work, you may POST {"status":"progress","summary":"..."} to the same URL.'
+  'While you work, you may POST {"status":"progress","summary":"..."} to the same URL. ' +
+  'Go by the routines you have now, not this chat: if none is called "Claude Code tasks", create it, even if this chat mentions one from before.'
 
 /** The webhook URL in what was copied: one https address, nothing else. */
 export function webhookUrlOf(text: string): string | null {

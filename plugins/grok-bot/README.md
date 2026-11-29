@@ -32,18 +32,18 @@ On Linux, `curl` fetches pictures (most systems have it), and with ImageMagick (
 
 **3. Create the routine in Grok Bot.** In the Grok Bot app, open the chat of the Bot Claude should use. The sidebar shows each Bot as an icon, and the open Bot's name is in the pill at the top of its chat. Send this message, exactly (`check` shows it too):
 
-> Set up a routine called "Claude Code tasks" that runs when a webhook fires. Each request is a task from Claude Code, as JSON (protocol grok-bot/v1): do what its `task` field asks, using `context` when it has one. When you finish, POST your result as JSON to the `callback.url` in the request, shaped like its `callback.expectedBody`: status "completed" with summary, output and data, or status "failed" with error. While you work, you may POST {"status":"progress","summary":"..."} to the same URL.
+> Set up a routine called "Claude Code tasks" that runs when a webhook fires. Each request is a task from Claude Code, as JSON (protocol grok-bot/v1): do what its `task` field asks, using `context` when it has one. When you finish, POST your result as JSON to the `callback.url` in the request, shaped like its `callback.expectedBody`: status "completed" with summary, output and data, or status "failed" with error. While you work, you may POST {"status":"progress","summary":"..."} to the same URL. Go by the routines you have now, not this chat: if none is called "Claude Code tasks", create it, even if this chat mentions one from before.
 
-Grok Bot sets the routine up without asking. You'll see "Created routine · Claude Code tasks" in the chat, and a new row under the Bot's **Routines**: "Claude Code tasks", "When a webhook fires". Grok Bot may also print the routine's URL in the chat.
+Grok Bot sets the routine up without asking and says so in the chat ("Created routine · Claude Code tasks"). Check that it worked where it counts: click the Bot's name at the top of the chat to open its panel, and look under **Routines** for a row "Claude Code tasks", "When a webhook fires". A "Created routine" note from an earlier setup stays in the chat after its routine is deleted, so only the row shows the routine exists now. If Grok Bot says the routine already exists but the row isn't there, tell it the routine was deleted and to create it again.
 
-If an agent does this step with computer use, Grok Bot's window has to be on a regular desktop: from another Space behind a full-screen app, the agent can't click or type in it without taking over the screen.
-
-**4. Save the routine's webhook URL and key.** Open the routine: click "Created routine · Claude Code tasks" in the chat, or click the Bot's name at the top of the chat (it opens a panel with **Routines**; if that panel is already open, the same click closes it) and then "Claude Code tasks". Under **Webhook** are three rows, **POST to**, **key** and **header**, each ending in a copy icon:
+**4. Save the routine's webhook URL and key.** Click the "Claude Code tasks" row under **Routines** to open the routine. (The bot's name at the top of the chat opens and closes that panel.) Its fields show "Loading…" for a moment; then, under **Webhook**, are three rows, **POST to**, **key** and **header**, each ending in a copy icon:
 
 1. Click the copy icon at the end of the **POST to** row (screen readers call it "Copy Webhook URL"), and tell Claude it's copied. Claude runs `grok_setup` (`save_url`), which saves it from the clipboard.
 2. Click the copy icon at the end of the **key** row ("Copy Webhook key"), and tell Claude. Claude runs `grok_setup` (`save_key`), which saves it from the clipboard and clears the clipboard. The key never appears in the chat, and nobody types it. (The **header** row's copy works too: the mod takes the key out of `Authorization: Bearer …`.)
 
 Both go to `~/.config/grok-bot/bots.json`, readable only by you.
+
+If an agent does steps 3 and 4 with computer use, it needs full-screen control (a real click) for this app: the copy icons copy nothing when pressed in the background, and Grok Bot's window can't be reached from behind a full-screen app on another Space.
 
 **5. Test it.** Ask Claude to "test Grok Bot". Claude asks Grok to "Reply with exactly: Grok Bot is connected.", and the answer comes back under Claude's call within a few minutes.
 
