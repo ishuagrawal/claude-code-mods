@@ -240,7 +240,7 @@ async function setupStep($: EngineInterface, step: unknown): Promise<string> {
             '',
             ROUTINE_REQUEST,
             '',
-            '2. Click the Bot\'s name at the top of the chat and check that a "Claude Code tasks" row ("When a webhook fires") is under Routines; a "Created routine" note in the chat can be left over from an earlier setup. If Grok Bot says it already exists but the row is missing, tell it the routine was deleted and to create it again. Click the row to open the routine; its fields load in a moment.',
+            '2. Click the Bot\'s name at the top of the chat and check that a "Claude Code tasks" row ("When a webhook fires") is under Routines; a "Created routine" note in the chat can be left over from an earlier setup. If Grok Bot says it already exists but the row is missing, tell it the routine was deleted and to create it again. Click the row to open the routine; its fields load in a moment. (If the panel was already open, Grok Bot may have switched it to the new routine by itself: it is open already, and its back arrow leads to Routines.)',
             `3. ${hasUrl ? 'Webhook URL is saved.' : 'Under Webhook, click the copy icon at the end of the POST to row, then call grok_setup with step "save_url".'}`,
             `4. ${hasKey ? 'Webhook key is saved.' : 'Click the copy icon at the end of the key row, then call grok_setup with step "save_key".'}`,
           ].join('\n')

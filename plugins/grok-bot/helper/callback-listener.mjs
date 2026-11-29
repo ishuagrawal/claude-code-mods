@@ -85,7 +85,12 @@ function writeState(fields) {
   writeAtomic(join(dir, 'tunnel.json'), JSON.stringify({ pid: process.pid, startedAt, ...fields }))
 }
 
+let isStopping = false
+
+/** Stops the tunnel, then the helper. Every way out goes through here, so cloudflared never outlives it. */
 function shutdown(reason) {
+  if (isStopping) return
+  isStopping = true
   log('stopping:', reason)
   try {
     // SIGTERM on macOS and Linux; Windows ends the process outright.
@@ -185,6 +190,8 @@ async function confirm(port) {
 
 // Stop once nothing has waited for a while; forget jobs nobody will collect.
 setInterval(() => {
+  // The mod's data folder goes when the mod is uninstalled: nobody will collect a reply, so stop.
+  if (!existsSync(pendingDir)) return shutdown('data folder removed')
   let waiting = 0
   for (const name of readdirSync(pendingDir)) {
     // The mod's .keep holds the folder open; it isn't a job.
@@ -200,5 +207,13 @@ setInterval(() => {
 }, 30 * 1000).unref()
 
 process.on('SIGTERM', () => shutdown('SIGTERM'))
+// Anything unexpected stops the helper cleanly instead of crashing past shutdown and leaving cloudflared running.
+process.on('uncaughtException', error => shutdown(`failed: ${error?.message ?? error}`))
+process.on('unhandledRejection', error => shutdown(`failed: ${error?.message ?? error}`))
+process.on('exit', () => {
+  try {
+    child?.kill('SIGTERM')
+  } catch {}
+})
 process.on('SIGINT', () => shutdown('SIGINT'))
 process.on('SIGHUP', () => {})
