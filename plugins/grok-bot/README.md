@@ -1,4 +1,4 @@
-![Grok Bot: a launch post found on X, drawn as X draws it, beside the pane's tasks](banner.png)
+![Grok Bot: a post about your project found on X, drawn as X draws it, beside the pane's tasks](banner.png)
 
 # Grok Bot
 
