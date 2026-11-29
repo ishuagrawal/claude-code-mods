@@ -91,8 +91,7 @@ const jpegData = path => `data:image/jpeg;base64,${readFileSync(path).toString('
 const person = { data: jpegData(join(here, 'avatar.jpg')), width: 192, height: 192 }
 
 // Maya's screenshot of Lumen, a polished notes app, in dark mode: everything turned dark but the
-// sidebar, which kept its light-theme text and highlight, so its names all but vanish. She
-// circled it in red.
+// sidebar, which kept its light-theme text and highlight, so its names all but vanish.
 const SHOT_W = 1200
 const SHOT_H = 680
 // Small line icons, drawn as Lucide-style strokes.
@@ -161,7 +160,6 @@ h2{margin-top:22px;font-size:19px;font-weight:650;color:#f3f3f5}
 .box.done{background:#7c6cf6;border-color:#7c6cf6}
 .box.done::after{content:"";position:absolute;left:5px;top:1.5px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .callout{margin-top:18px;display:flex;gap:12px;padding:14px 16px;border-radius:10px;background:#1c1b26;border:1px solid #2b2840;font-size:15px;color:#cfcfe0;max-width:720px}
-.mark{position:absolute;left:0;top:0}
 </style></head><body><div class="win">
 <div class="bar"><div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
 <div class="crumbs">Launch <span>/</span> <b>Q1 launch plan</b></div>
@@ -200,7 +198,6 @@ h2{margin-top:22px;font-size:19px;font-weight:650;color:#f3f3f5}
 <div><span class="box"></span>Update the pricing page</div></div>
 <div class="callout">💡<span>Beta testers get the build two days early. Collect their feedback in <b style="color:#e8e6ff">#launch</b>.</span></div>
 </div></div></div></div>
-<svg class="mark" width="${SHOT_W}" height="${SHOT_H}" viewBox="0 0 ${SHOT_W} ${SHOT_H}"><path d="M140 86 C 280 76, 300 230, 292 420 C 284 600, 240 664, 132 656 C 24 648, 2 500, 10 320 C 18 150, 56 92, 160 82" fill="none" stroke="#ff3b30" stroke-width="7" stroke-linecap="round"/></svg>
 </body></html>`
 const shot = { data: `data:image/png;base64,${readFileSync(shoot(shotHtml, 'shot', SHOT_W, SHOT_H, 2)).toString('base64')}`, width: SHOT_W, height: SHOT_H }
 
