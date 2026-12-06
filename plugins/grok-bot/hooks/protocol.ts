@@ -74,7 +74,7 @@ export const ROUTINE_REQUEST =
   'Set up a routine called "Claude Code tasks" that runs when a webhook fires. ' +
   'Each request is a task from Claude Code, as JSON (protocol grok-bot/v1): do what its `task` field asks, using `context` when it has one. ' +
   'When you finish, POST your result as JSON to the `callback.url` in the request, shaped like its `callback.expectedBody`: ' +
-  'status "completed" with summary, output and data, or status "failed" with error. ' +
+  'status "completed" with a concise summary and output (short takeaways, not raw dumps) plus data only when asked for, or status "failed" with error. ' +
   'While you work, you may POST {"status":"progress","summary":"..."} to the same URL. ' +
   'Go by the routines you have now, not this chat: if none is called "Claude Code tasks", create it, even if this chat mentions one from before.'
 
@@ -131,7 +131,7 @@ export function bearerOf(secret: string): string | null {
  */
 export const RESPONSE_FORMAT = {
   posts:
-    'Array of every X post your answer is about, most relevant first. Each: { id, url, text (full, untruncated), createdAt (ISO 8601), ' +
+    'Array of the most relevant X posts your answer is about (most relevant first; keep to the top 5–8 unless the task asks for more). Each: { id, url, text (full, untruncated), createdAt (ISO 8601), ' +
     'author: { name, username, avatarUrl (profile_image_url), verified ("blue" | "business" | "government" | null) }, ' +
     'metrics: { replies, reposts, likes, quotes, bookmarks, views } (numbers; omit any you could not read), ' +
     'media: [{ type ("photo" | "video" | "gif"), url (the image, or a video\'s preview image), alt }], ' +
@@ -146,7 +146,7 @@ export const RESPONSE_FORMAT = {
 export const TASK_SUFFIX = [
   '',
   '---',
-  'Reply format: besides `output` (your full answer in markdown), put structured results in `data`:',
+  'Reply format: keep `output` to a concise summary of what you found (key takeaways answering the task; do not repeat post bodies or metrics already in `data`), and put structured results in `data`:',
   `- data.posts: ${RESPONSE_FORMAT.posts}`,
   `- data.users: ${RESPONSE_FORMAT.users}`,
   'Use the X API values as you read them; do not round or abbreviate numbers. Leave data.posts or data.users out when none apply.',
@@ -198,12 +198,14 @@ export function envelopeOf(input: {
       expectedBody: {
         status: '"progress" | "completed" | "failed"',
         summary: 'Short one-line summary of progress or the final outcome',
-        output: 'Full markdown or plain-text answer (optional on progress updates)',
+        output: input.isOnX
+          ? 'Short markdown summary of what you found; do not repeat post text or metrics already in data (optional on progress updates)'
+          : 'Concise markdown or plain-text answer: key findings only, not raw search dumps (optional on progress updates)',
         data: input.isOnX ? 'Structured JSON object: { posts, users } as described in the task' : 'Optional structured JSON object, only if structured results help; leave it out otherwise',
         error: 'Optional error explanation when status is failed',
       },
       instructions:
-        'Optionally HTTP POST JSON with {"status":"progress","summary":"..."} to callback.url for live status updates on long tasks. When finished, always HTTP POST your final result with status ("completed" or "failed"), summary, output and data (or plain text if JSON is unavailable).',
+        'Optionally HTTP POST JSON with {"status":"progress","summary":"..."} to callback.url for live status updates on long tasks. When finished, always HTTP POST your final result with status ("completed" or "failed"), summary, a concise output, and data when asked for (or plain text if JSON is unavailable).',
     },
   }
 }

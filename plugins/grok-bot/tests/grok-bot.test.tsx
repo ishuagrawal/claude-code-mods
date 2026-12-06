@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { clock as clockOf, completionNote, pagesOf } from '../hooks/register'
+import { clock as clockOf, completionNote, NOTE_DIGEST_POSTS, NOTE_OUTPUT_CAP, NOTE_POST_TEXT_CAP, NOTE_RAW_DATA_CAP, pagesOf } from '../hooks/register'
 import { age, bearerOf, botsOf, compact, displayUrlOf, envelopeOf, mentionsX, parseCallback, pickBot, postSegments, postText, profileCount, replyingLine, replyingTo, resultsOf, segmentLabel, segmentsOf, shownReposts, unescaped } from '../hooks/protocol'
 import { postMarkdown } from '../hooks/cards'
 import { embedCount, embedSvg, embedTime, hoverTint, isLongPost, layoutOf, lineCount } from '../hooks/embed'
@@ -125,10 +125,13 @@ test('the envelope speaks grok-bot/v1 and asks for posts and accounts as data', 
   expect(envelope.protocol).toBe('grok-bot/v1')
   expect(envelope.callback.url).toBe('https://x.trycloudflare.com/s/gbjob_1')
   expect(envelope.task.startsWith('Find it')).toBe(true)
+  expect(envelope.task).toContain('concise summary')
+  expect(envelope.task).toContain('top 5–8')
   expect(envelope.task).toContain('data.posts')
   // Accounts come back only when the task asks about one, not for every post's author.
   expect(envelope.task).toContain('ONLY when the task itself asks about an account')
   expect(Object.keys(envelope.context ?? {})).toContain('responseFormat')
+  expect(envelope.callback.expectedBody.output).toContain('Short markdown summary')
   expect(envelope.callback.expectedBody.data).toContain('{ posts, users }')
 })
 
@@ -136,6 +139,7 @@ test('a task off X goes to Grok as written, without the X reply format', () => {
   const envelope = envelopeOf({ jobId: 'gbjob_2', bot: { id: 'b', name: 'Grok Bot' }, task: 'Write a haiku about autumn', context: { mood: 'calm' }, callbackUrl: 'https://x.trycloudflare.com/s/gbjob_2', isOnX: false })
   expect(envelope.task).toBe('Write a haiku about autumn')
   expect(envelope.context).toEqual({ mood: 'calm' })
+  expect(envelope.callback.expectedBody.output).toContain('Concise')
   expect('context' in envelopeOf({ jobId: 'gbjob_3', bot: { id: 'b', name: 'Grok Bot' }, task: 'Hi', context: null, callbackUrl: 'https://x.trycloudflare.com/s/gbjob_3', isOnX: false })).toBe(false)
   // A job from before `onX` was required is judged by its words.
   for (const text of ['Find the launch posts', 'Who replied to @adapark', 'Top tweets this week', 'Trending on X']) expect(mentionsX(text)).toBe(true)
@@ -284,6 +288,148 @@ test('the completion note hands Claude the answer as data and says the user sees
   expect(note).toContain('4 posts and 1 account as X cards')
   expect(note).toContain('third-party content')
   expect(note).toContain('<grok_answer>')
+  // Compact digest keeps handles, URLs and exact counts, and leaves UI-only image URLs out.
+  expect(note).toContain('1. @adapark (Ada Park)')
+  expect(note).toContain('views: 488211')
+  expect(note).toContain('followers: 412345')
+  expect(note).not.toContain('pbs.twimg.com')
+  expect(note).not.toContain('grok_read')
+})
+
+test('long posts, extra posts and long answers are capped in the completion note, and empty off-X data is omitted', () => {
+  const longText = `Start of a very long X post. ${'Detail sentence here. '.repeat(200)}END_MARKER`
+  const longOutput = `Summary header.\n\n${'Analysis paragraph. '.repeat(250)}OUTPUT_END_MARKER`
+  const rawPosts = Array.from({ length: NOTE_DIGEST_POSTS + 3 }, (_, i) => ({
+    id: String(i + 1),
+    url: `https://x.com/u${i + 1}/status/${i + 1}`,
+    text: i === 0 ? longText : `Post number ${i + 1} with normal length.`,
+    author: { name: `User ${i + 1}`, username: `u${i + 1}`, avatarUrl: 'https://pbs.twimg.com/profile_images/1/a_normal.jpg' },
+    metrics: { likes: (i + 1) * 10, views: (i + 1) * 1000 },
+  }))
+  const { posts, users } = resultsOf({ posts: rawPosts })
+  const note = completionNote({
+    id: 'g2',
+    n: 2,
+    jobId: 'gbjob_long',
+    title: 'Long thread',
+    task: 't',
+    botName: 'Grok Bot',
+    toolUseId: null,
+    status: 'done',
+    current: null,
+    summary: 'Found 11 posts.',
+    output: longOutput,
+    dataJson: JSON.stringify({ posts: rawPosts }),
+    posts,
+    users,
+    error: null,
+    startedAt: 0,
+    endedAt: 1,
+    isUnread: true,
+    isReported: false,
+  })
+  expect(note.length).toBeLessThan(NOTE_OUTPUT_CAP + 4000)
+  expect(note).not.toContain('END_MARKER')
+  expect(note).not.toContain('OUTPUT_END_MARKER')
+  expect(note).not.toContain('pbs.twimg.com')
+  expect(note).toContain(`(${longText.length} chars)`)
+  expect(note).toContain('more post')
+  expect(note).toContain('Call grok_read with jobId "g2"')
+
+  // Off-X job with empty data omits <grok_data> completely; non-empty raw data is capped.
+  const baseOffX = {
+    id: 'g3',
+    n: 3,
+    jobId: 'gbjob_offx',
+    title: 'Off X',
+    task: 't',
+    botName: 'Grok Bot',
+    toolUseId: null,
+    status: 'done' as const,
+    current: null,
+    summary: 'Done.',
+    output: 'Short answer.',
+    posts: [],
+    users: [],
+    error: null,
+    startedAt: 0,
+    endedAt: 1,
+    isUnread: true,
+    isReported: false,
+  }
+  const emptyDataNote = completionNote({ ...baseOffX, dataJson: '{}' })
+  expect(emptyDataNote).not.toContain('<grok_data>')
+  expect(emptyDataNote).not.toContain('grok_read')
+
+  const bigRaw = JSON.stringify({ items: 'x'.repeat(NOTE_RAW_DATA_CAP + 500) })
+  const rawDataNote = completionNote({ ...baseOffX, dataJson: bigRaw })
+  expect(rawDataNote).toContain('<grok_data>')
+  expect(rawDataNote).toContain('…(cut;')
+  expect(rawDataNote).toContain('Call grok_read with jobId "g3"')
+})
+
+test('grok_read retrieves full untruncated posts, output and users on demand while the UI keeps full posts', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
+  const fullLongText = `Opening line of a long essay. ${'More context about the architecture. '.repeat(40)}FINAL SECRET SENTENCE`
+  const fullLongOutput = `Concise takeaway.\n\n${'Extra detail. '.repeat(300)}FULL OUTPUT TAIL`
+  const reply = JSON.stringify({
+    status: 'completed',
+    summary: 'Found 1 long post.',
+    output: fullLongOutput,
+    data: {
+      posts: [
+        {
+          id: '1900000000000000999',
+          url: 'https://x.com/adapark/status/1900000000000000999',
+          text: fullLongText,
+          createdAt: '2026-11-24T20:55:03.000Z',
+          author: { name: 'Ada Park', username: 'adapark' },
+          metrics: { likes: 900, views: 50000 },
+          urls: [{ url: 'https://t.co/abc', expandedUrl: 'https://example.com/essay', displayUrl: 'example.com/essay' }],
+        },
+      ],
+      users: [{ name: 'Ada Park', username: 'adapark', bio: 'Building @lumenapp', followersCount: 42000 }],
+    },
+  })
+  const { submitted, registered } = engine(on, reply)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  expect(registered.find(one => one.name === 'grok_read')?.isDeferred).toBe(true)
+  await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_r', title: 'Long essay', task: 'Find the essay post', onX: true })
+  for (let i = 0; i < 20 && submitted.length === 0; i += 1) await clock.advance(1000)
+
+  // The completion message shortened both the post and the output and pointed to grok_read.
+  expect(submitted[0]).not.toContain('FINAL SECRET SENTENCE')
+  expect(submitted[0]).not.toContain('FULL OUTPUT TAIL')
+  expect(submitted[0]).toContain('Call grok_read with jobId "g1"')
+  expect(submitted[0].length).toBeLessThan(NOTE_OUTPUT_CAP + NOTE_POST_TEXT_CAP + 1200)
+
+  // The UI card still holds the full post when expanded ("Show more").
+  const card = await $.ui.mount({ ...CARD, surface: 'desktop', props: { ...CARD.props, tool_use_id: 'toolu_r' } } as never)
+  await card.press({ key: 'card-g1-t-p0-card-fold-btn' })
+  await clock.advance(100)
+  const cardTexts = (await card.findAll({ type: 'Markdown' })).map(one => String(one.props.text ?? ''))
+  expect(cardTexts.some(text => text.includes('FINAL SECRET SENTENCE'))).toBe(true)
+  await card.unmount()
+
+  // grok_read returns the full original tweet, full output, and users on demand.
+  const readPost = String((await $.tool.call({ tool: 'mcp__grok-bot__grok_read', tool_use_id: 'toolu_r1', jobId: 'g1', post: 1 } as never)).result)
+  expect(readPost).toContain('FINAL SECRET SENTENCE')
+  expect(readPost).toContain('https://example.com/essay')
+  expect(readPost).toContain('views: 50000')
+  expect(readPost).toContain('Third-party content')
+
+  const readOutput = String((await $.tool.call({ tool: 'mcp__grok-bot__grok_read', tool_use_id: 'toolu_r2', jobId: 'g1', section: 'output' } as never)).result)
+  expect(readOutput).toContain('FULL OUTPUT TAIL')
+
+  const readUsers = String((await $.tool.call({ tool: 'mcp__grok-bot__grok_read', tool_use_id: 'toolu_r3', jobId: 'g1', section: 'users' } as never)).result)
+  expect(readUsers).toContain('@adapark (Ada Park)')
+  expect(readUsers).toContain('followers: 42000')
+
+  const missingPost = String((await $.tool.call({ tool: 'mcp__grok-bot__grok_read', tool_use_id: 'toolu_r4', jobId: 'g1', post: 9 } as never)).result)
+  expect(missingPost).toContain('Job g1 has 1 post (1–1).')
+
+  const missingJob = String((await $.tool.call({ tool: 'mcp__grok-bot__grok_read', tool_use_id: 'toolu_r5', jobId: 'g99' } as never)).result)
+  expect(missingJob).toContain('No Grok Bot job "g99"')
 })
 
 // ---------------------------------------------------------------------------
@@ -304,9 +450,15 @@ function engine(on: On, replyBody: string | null, picture: string | null = null)
   const sent: { url: string; init: { headers?: Record<string, string>; body?: string } }[] = []
   const submitted: string[] = []
   const openedUrls: string[] = []
+  const registered: { name: string; isDeferred?: boolean }[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.info', () => ({ value: { platform: 'macos' as const, transcriptPath: '/home/me/.claude/t.jsonl' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__grok-bot__grok' } }))
+  on('tool.register', (_, e) => {
+    const req = e as { name?: string; isDeferred?: boolean }
+    if (req.name) registered.push({ name: req.name, isDeferred: req.isDeferred })
+
+    return { value: { tool: `mcp__grok-bot__${req.name ?? 'grok'}` } }
+  })
   on('command.register', () => ({ value: { command: 'grok-bot' } }))
   on('env.get', (_, e) => ({ value: (e as { name: string }).name === 'HOME' ? '/home/me' : undefined }))
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: DATA, CLAUDE_PLUGIN_ROOT: '/mod' } }))
@@ -357,7 +509,7 @@ function engine(on: On, replyBody: string | null, picture: string | null = null)
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.notify', () => ({ value: { isSent: true, channel: 'client' as const } }))
 
-  return { sent, submitted, files, openedUrls }
+  return { sent, submitted, files, openedUrls, registered }
 }
 
 const CARD = {
