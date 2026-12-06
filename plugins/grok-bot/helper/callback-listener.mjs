@@ -148,8 +148,10 @@ server.listen(0, '127.0.0.1', () => {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   })
+  let recent = ''
   const watch = data => {
     const text = data.toString()
+    if (tunnel === null) recent = (recent + text).slice(-1500)
     const found = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(text)
     if (found && tunnel === null) {
       tunnel = found[0]
@@ -159,7 +161,11 @@ server.listen(0, '127.0.0.1', () => {
   }
   child.stdout.on('data', watch)
   child.stderr.on('data', watch)
-  child.on('exit', code => shutdown(`cloudflared exited (${code})`))
+  child.on('exit', code => {
+    // Before a tunnel exists, cloudflared's own words are the only clue to why it quit.
+    if (tunnel === null && recent.trim() !== '') log('cloudflared said:\n' + recent.trim())
+    shutdown(`cloudflared exited (${code})`)
+  })
   child.on('error', error => shutdown(`cloudflared failed: ${error.message}`))
 })
 
