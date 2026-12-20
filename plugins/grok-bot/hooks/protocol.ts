@@ -173,22 +173,43 @@ export type Envelope = {
   }
 }
 
-export function envelopeOf(input: {
+type JobBrief = {
   jobId: string
   bot: Pick<BotDefinition, 'id' | 'name'>
   task: string
-  context: Record<string, unknown> | null
   callbackUrl: string
+}
+
+export function recoveryEnvelopeOf(input: JobBrief & { isOnX?: boolean }): Envelope {
+  const task = [
+    `This is a check on earlier job ${input.jobId}, not a new task. Its brief began with ${JSON.stringify(input.task.slice(0, 200))}.`,
+    'Do not redo the work or start new research.',
+    'If the job is still running or no result is saved, do nothing and send nothing.',
+    'If the job finished, POST its saved result to callback.url in the usual shape.',
+    'If anything refused the send, respect the refusal and do not try another route.',
+  ].join(' ')
+
+  return withCallback({ ...input, task }, input.isOnX ?? false)
+}
+
+export function envelopeOf(input: JobBrief & {
+  context: Record<string, unknown> | null
   /** The task is about X, so Grok is asked for posts and accounts the mod can draw. */
   isOnX: boolean
 }): Envelope {
   const context = input.isOnX ? { ...(input.context ?? {}), responseFormat: RESPONSE_FORMAT } : (input.context ?? undefined)
 
+  const task = input.isOnX ? input.task + TASK_SUFFIX : input.task
+
+  return withCallback({ ...input, task }, input.isOnX, context)
+}
+
+function withCallback(input: JobBrief, isOnX: boolean, context?: Record<string, unknown>): Envelope {
   return {
     protocol: PROTOCOL,
     jobId: input.jobId,
     bot: { id: input.bot.id, name: input.bot.name },
-    task: input.isOnX ? input.task + TASK_SUFFIX : input.task,
+    task: input.task,
     ...(context === undefined ? {} : { context }),
     source: { interface: 'claude-code' },
     callback: {
@@ -198,14 +219,14 @@ export function envelopeOf(input: {
       expectedBody: {
         status: '"progress" | "completed" | "failed"',
         summary: 'Short one-line summary of progress or the final outcome',
-        output: input.isOnX
+        output: isOnX
           ? 'Short markdown summary of what you found; do not repeat post text or metrics already in data (optional on progress updates)'
           : 'Concise markdown or plain-text answer: key findings only, not raw search dumps (optional on progress updates)',
-        data: input.isOnX ? 'Structured JSON object: { posts, users } as described in the task' : 'Optional structured JSON object, only if structured results help; leave it out otherwise',
+        data: isOnX ? 'Structured JSON object: { posts, users } as described in the task' : 'Optional structured JSON object, only if structured results help; leave it out otherwise',
         error: 'Optional error explanation when status is failed',
       },
       instructions:
-        'Optionally HTTP POST JSON with {"status":"progress","summary":"..."} to callback.url for live status updates on long tasks. When finished, always HTTP POST your final result with status ("completed" or "failed"), summary, a concise output, and data when asked for (or plain text if JSON is unavailable).',
+        'Optionally HTTP POST JSON with {"status":"progress","summary":"..."} to callback.url for live status updates on long tasks. When finished, always HTTP POST your final result with status ("completed" or "failed"), summary, a concise output, and data when asked for (or plain text if JSON is unavailable). If a POST to callback.url fails, keep the result, wait a few seconds and retry the same POST up to 5 times. Never drop the result silently.',
     },
   }
 }

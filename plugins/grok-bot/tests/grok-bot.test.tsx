@@ -439,10 +439,11 @@ const DATA = '/data'
 const INBOX = `${DATA}/callbacks/inbox`
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type On = Parameters<Extract<Parameters<typeof test>[1], (...args: any[]) => any>>[1]
+type TestArgs = Parameters<Extract<Parameters<typeof test>[1], (...args: any[]) => any>>
+type On = TestArgs[1]
 
 /** A fake engine; with `picture`, every picture arrives as that JPEG (base64). */
-function engine(on: On, replyBody: string | null, picture: string | null = null) {
+function engine(on: On, replyBody: string | null, picture: string | null = null, recoveryStatus = 202) {
   const files = new Map<string, string>([
     ['/home/me/.config/grok-bot/bots.json', JSON.stringify({ bots: [{ name: 'Grok Bot', webhookUrl: 'https://hook.example/run', webhookSecret: 'key_1' }] })],
     [`${DATA}/callbacks/tunnel.json`, JSON.stringify({ pid: 4242, startedAt: 1, state: 'ready', url: 'https://quick.trycloudflare.com/secret' })],
@@ -498,7 +499,9 @@ function engine(on: On, replyBody: string | null, picture: string | null = null)
     const { url, init } = e as { url: string; init: { headers?: Record<string, string>; body?: string } }
     sent.push({ url, init })
 
-    return { value: { status: 202, ok: true, headers: {}, text: '{}' } }
+    const status = sent.length === 1 ? 202 : recoveryStatus
+
+    return { value: { status, ok: status < 300, headers: {}, text: '{}' } }
   })
   on('prompt.submit', (_, e) => {
     const text = (e as { text: string }).text
@@ -511,6 +514,80 @@ function engine(on: On, replyBody: string | null, picture: string | null = null)
 
   return { sent, submitted, files, openedUrls, registered }
 }
+
+const MINUTE = 60_000
+
+async function waitingJob($: TestArgs[0], on: On, recoveryStatus = 202) {
+  const clock = mock.clock(on, { now: 1_000 })
+  const { sent, submitted, files } = engine(on, null, null, recoveryStatus)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__grok-bot__grok', tool_use_id: 'toolu_x', title: 'Launch posts', task: 'Find posts'.repeat(20) + 'tail', onX: true })
+  for (let i = 0; i < 8; i += 1) await clock.advance(250)
+  expect(sent.length).toBe(1)
+  const { jobId } = JSON.parse(sent[0]!.init.body!)
+  const reply = async (body: string) => {
+    files.set(`${INBOX}/${jobId}.1.abc.json`, JSON.stringify({ jobId, body }))
+    await clock.advance(5000)
+  }
+
+  return { clock, sent, submitted, files, jobId, reply }
+}
+
+test('after six quiet minutes Grok gets a check on the same job at the current callback address', async ($, on) => {
+  const { clock, sent, submitted, files, jobId, reply } = await waitingJob($, on)
+  files.set(`${DATA}/callbacks/tunnel.json`, JSON.stringify({ pid: 4243, state: 'ready', url: 'https://new.trycloudflare.com/secret' }))
+  await clock.advance(6 * MINUTE + 5000)
+  expect(sent.length).toBe(2)
+  const check = JSON.parse(sent[1]!.init.body!)
+  expect(check.jobId).toBe(jobId)
+  expect(check.callback.expectedBody).toEqual(JSON.parse(sent[0]!.init.body!).callback.expectedBody)
+  expect(check.callback.url).toBe(`https://new.trycloudflare.com/secret/${jobId}`)
+  expect(check.task).toContain(jobId)
+  expect(check.task).toContain(JSON.stringify('Find posts'.repeat(20)))
+  expect(check.task).not.toContain('tail')
+  files.set(`${INBOX}/${jobId}.2.abc.json`, JSON.stringify({ jobId, body: 'Late duplicate' }))
+  await reply(SHAPED_REPLY)
+  expect(submitted.length).toBe(1)
+  expect(submitted[0]).toContain('Found 4 posts about the launch.')
+})
+
+test('a job answered normally sends just one request', async ($, on) => {
+  const { clock, sent, submitted, reply } = await waitingJob($, on)
+  await reply(SHAPED_REPLY)
+  await clock.advance(7 * MINUTE)
+  expect(submitted.length).toBe(1)
+  expect(sent.length).toBe(1)
+})
+
+test('progress starts another six minutes of waiting', async ($, on) => {
+  const { clock, sent, reply } = await waitingJob($, on)
+  await clock.advance(5 * MINUTE)
+  await reply('{"status":"progress","summary":"Searching X"}')
+  await clock.advance(5 * MINUTE)
+  expect(sent.length).toBe(1)
+  await clock.advance(MINUTE + 5000)
+  expect(sent.length).toBe(2)
+})
+
+test('Grok gets at most two checks before the original 30 minute deadline', async ($, on) => {
+  const { clock, sent, submitted } = await waitingJob($, on)
+  for (const count of [2, 3, 3, 3]) {
+    await clock.advance(7 * MINUTE)
+    expect(sent.length).toBe(count)
+    expect(submitted.length).toBe(0)
+  }
+  await clock.advance(2 * MINUTE + 5000)
+  expect(submitted[0]).toContain('No reply from Grok Bot in 30 minutes.')
+})
+
+test('a failed check leaves the job waiting for its answer', async ($, on) => {
+  const { clock, sent, submitted, reply } = await waitingJob($, on, 503)
+  await clock.advance(7 * MINUTE)
+  expect(sent.length).toBe(2)
+  expect(submitted.length).toBe(0)
+  await reply(SHAPED_REPLY)
+  expect(submitted[0]).toContain('Found 4 posts about the launch.')
+})
 
 const CARD = {
   plugin: 'grok-bot',

@@ -83,6 +83,8 @@ export type GrokJob = {
   users: GrokUser[]
   error: string | null
   startedAt: number
+  lastActivityAt?: number
+  recoveries?: number
   endedAt: number | null
   isUnread: boolean
   /** Claude was sent the result. */

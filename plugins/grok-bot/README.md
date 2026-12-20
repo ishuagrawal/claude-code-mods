@@ -86,7 +86,7 @@ When a job ends, the mod sends Claude a compact message in your place with Grok'
 
 ### What Grok is sent
 
-Each job is one `POST` to the bot's webhook with `Authorization: Bearer <webhookSecret>` and a JSON envelope (`protocol: "grok-bot/v1"`, at most 1 MB): the job's id, the bot, the brief, `context`, and a `callback` naming the URL to answer at and the reply's shape (`status`, `summary`, `output`, `data`, `error`). Grok may post `"progress"` updates to it along the way, which the mod shows as the job's status.
+Each job starts with one `POST` to the bot's webhook with `Authorization: Bearer <webhookSecret>` and a JSON envelope (`protocol: "grok-bot/v1"`, at most 1 MB): the job's id, the bot, the brief, `context`, and a `callback` naming the URL to answer at and the reply's shape (`status`, `summary`, `output`, `data`, `error`). Grok may post `"progress"` updates to it along the way, which the mod shows as the job's status.
 
 When the task is about X, the mod adds this to the end of Claude's brief, so Grok returns posts the mod can draw (`responseFormat` in `context` says the same). A task off X goes to Grok exactly as Claude wrote it, and the callback tells Grok `data` is optional. A call without `onX` is refused, so Claude sends it again with one:
 
@@ -113,7 +113,7 @@ Grok Bot runs in the cloud and answers only by calling back a URL, so the mod ne
 2. Each job's callback is `<tunnel>/<secret>/<jobId>`. The secret is made fresh each time the helper starts. The helper takes a reply only at that path and only while the job is waiting; anything else gets a 404, and bodies over 1 MB are refused.
 3. A reply lands as a file only you can read in the mod's data folder (`~/.claude/plugins/data/…/callbacks/inbox`), and the mod picks it up within two seconds.
 
-The helper runs apart from Claude Code, so a reply still lands while a session reloads: Node starts it in the background (`--detach`), the same way on every system. It stops by itself 15 minutes after the last job, and takes the tunnel with it. A job with no reply in 30 minutes fails.
+The helper runs apart from Claude Code, so a reply still lands while a session reloads: Node starts it in the background (`--detach`), the same way on every system. It stops by itself 15 minutes after the last job, and takes the tunnel with it. After six minutes without a reply or progress update, the mod asks Grok for the saved answer. It can ask twice, six minutes apart, without asking Grok to redo the work. A job with no reply in 30 minutes fails.
 
 ### Pictures
 

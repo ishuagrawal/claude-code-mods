@@ -8,7 +8,7 @@ import { faceSvg } from './face'
 import { isLongPost } from './embed'
 import { faceStill, grokBotIcon, xLogo } from './glyphs'
 import { shimmerSvg } from './shimmer'
-import { bearerOf, botsOf, envelopeOf, MAX_PAYLOAD_BYTES, mentionsX, parseCallback, pickBot, postText, resultsOf, ROUTINE_REQUEST, webhookUrlOf, withWebhook } from './protocol'
+import { bearerOf, botsOf, envelopeOf, MAX_PAYLOAD_BYTES, mentionsX, parseCallback, pickBot, postText, recoveryEnvelopeOf, resultsOf, ROUTINE_REQUEST, webhookUrlOf, withWebhook } from './protocol'
 import { ARIAL_FACE, SF_FACE, useFace } from './font'
 import type { Host, Tools } from './host'
 import { bytesOf, clearClipboard, download, findTools, hostOf, imageSize, installHint, isAlive, launchHelper, makePrivate, openUrl, pause, platformOf, readClipboard, removeFile, resize, smallerCopies, utcOffset } from './host'
@@ -21,6 +21,8 @@ const SETUP_TOOL = 'mcp__grok-bot__grok_setup'
 const READ_TOOL = 'mcp__grok-bot__grok_read'
 /** How long a job waits for Grok's reply before it's called lost. */
 const WAIT_MS = 30 * 60 * 1000
+const RECOVER_AFTER_MS = 6 * 60 * 1000
+const MAX_RECOVERIES = 2
 
 /** How long the mod waited, as the failure says it: "30 minutes", "45 seconds". */
 function waitText(ms: number): string {
@@ -60,6 +62,7 @@ const session = {
   ticker: null as Timer | null,
   isPolling: false,
   fetching: new Set<string>(),
+  recovering: new Set<string>(),
   /** Jobs whose missing pictures a drawing has asked for once this session. */
   askedPictures: new Set<string>(),
   starting: null as Promise<string> | null,
@@ -567,6 +570,34 @@ function startPolling($: EngineInterface) {
   })
 }
 
+async function recover($: EngineInterface, job: GrokJob, now: number) {
+  const { id, jobId } = job
+  const working = () => session.jobs.get(id)?.status === 'working'
+  session.recovering.add(jobId)
+  try {
+    await change($, id, current => ({
+      ...current,
+      recoveries: (current.recoveries ?? 0) + 1,
+      lastActivityAt: now,
+      current: 'Asking Grok Bot for its answer again',
+    }))
+    if (!working()) return
+    const bot = pickBot(await loadBots($), job.botName)
+    if (!working() || typeof bot === 'string' || bot.webhookSecret.startsWith('whsec_')) return
+    const bearer = bearerOf(bot.webhookSecret)
+    if (bearer === null) return
+
+    const base = await ensureTunnel($)
+    if (!working()) return
+    await $.fs.write(`${callbacksDir()}/pending/${jobId}`, String(job.startedAt))
+    if (!working()) return
+    const body = JSON.stringify(recoveryEnvelopeOf({ jobId, bot, task: job.task, callbackUrl: `${base}/${jobId}`, isOnX: isOnX(job) }))
+    await $.http.fetch(bot.webhookUrl, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` }, body })
+  } finally {
+    session.recovering.delete(jobId)
+  }
+}
+
 async function poll($: EngineInterface) {
   const working = [...session.jobs.values()].filter(job => job.status === 'working')
   if (working.length === 0) {
@@ -590,7 +621,7 @@ async function poll($: EngineInterface) {
     const path = `${inbox}/${name}`
     const text = await readText($, path)
     await removeFile($, session.host, path)
-    if (text === null || job.status !== 'working') continue
+    if (text === null || session.jobs.get(job.id)?.status !== 'working') continue
     let body = ''
     try {
       body = String((JSON.parse(text) as { body?: unknown }).body ?? '')
@@ -603,10 +634,13 @@ async function poll($: EngineInterface) {
   const now = await $.clock.now()
   for (const job of working) {
     const current = session.jobs.get(job.id)
-    if (current?.status === 'working' && now - current.startedAt > WAIT_MS) {
+    if (current?.status !== 'working') continue
+    if (now - current.startedAt > WAIT_MS) {
       await forget($, current.jobId)
       await change($, current.id, one => ({ ...one, status: 'failed', current: null, error: `No reply from Grok Bot in ${waitText(WAIT_MS)}.`, endedAt: now }))
       post({ kind: 'report', id: current.id })
+    } else if ((current.recoveries ?? 0) < MAX_RECOVERIES && now - (current.lastActivityAt ?? current.startedAt) >= RECOVER_AFTER_MS && !session.recovering.has(current.jobId)) {
+      void recover($, current, now).catch(() => undefined)
     }
   }
 }
@@ -616,7 +650,8 @@ const DATA_KEEP = 60000
 async function receive($: EngineInterface, id: string, body: string) {
   const reply = parseCallback(body)
   if (reply.status === 'progress') {
-    await change($, id, job => ({ ...job, current: reply.summary }))
+    const lastActivityAt = await $.clock.now()
+    await change($, id, job => ({ ...job, current: reply.summary, lastActivityAt }))
 
     return
   }
